@@ -13,13 +13,15 @@ const ServiciosModule = {
 
     try {
       const servicios = (window.store && window.store.getServicios) ? (window.store.getServicios() || []) : [];
+      const pendientes = servicios.filter(s => s && s.estado !== 'Completado' && s.estado !== 'Cancelado');
+      const dados = servicios.filter(s => s && s.estado === 'Completado');
 
       container.innerHTML = `
         <!-- Cabecera de Servicios -->
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
           <div>
             <h2 style="font-size: 22px; font-weight: 800; color: var(--color-primary);">Servicios, agenda y órdenes</h2>
-            <p style="font-size: 13px; color: var(--text-muted); margin-top: 2px;">Planificación diaria de visitas técnicas, instalaciones y reparaciones</p>
+            <p style="font-size: 13px; color: var(--text-muted); margin-top: 2px;">Órdenes pendientes separadas de los servicios ya realizados</p>
           </div>
           <button class="btn btn-primary" onclick="App.openModal('modalNuevaOrden')">
             <span class="icon">
@@ -33,13 +35,13 @@ const ServiciosModule = {
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 14px;">
           <div class="tabs-container">
             <button class="tab-btn ${this.currentTab === 'agenda' ? 'active' : ''}" onclick="ServiciosModule.setTab('agenda')">
-              Agenda
+              Agenda (${pendientes.length})
             </button>
             <button class="tab-btn ${this.currentTab === 'ordenes' ? 'active' : ''}" onclick="ServiciosModule.setTab('ordenes')">
-              Órdenes
+              Órdenes Pendientes (${pendientes.length})
             </button>
             <button class="tab-btn ${this.currentTab === 'historial' ? 'active' : ''}" onclick="ServiciosModule.setTab('historial')">
-              Historial
+              Servicios Dados (${dados.length})
             </button>
           </div>
 
@@ -85,17 +87,30 @@ const ServiciosModule = {
   },
 
   renderAgenda(servicios) {
-    // Filtrados para la agenda del día seleccionado
-    const agendaItems = servicios.slice(0, 4);
+    // Mostrar únicamente órdenes pendientes (Programado / En proceso), nunca servicios ya completados
+    const pendientes = (servicios || []).filter(s => s && s.estado !== 'Completado' && s.estado !== 'Cancelado');
+    const selectedISO = window.DateUtil ? window.DateUtil.getISODate(this.currentDateObj) : '';
+    const delDia = pendientes.filter(s => {
+      const parsed = window.DateUtil && window.DateUtil.parseDate ? window.DateUtil.parseDate(s.fecha || s.fechaFormato) : null;
+      if (!parsed) return false;
+      const iso = `${parsed.year}-${String(parsed.month).padStart(2, '0')}-${String(parsed.day).padStart(2, '0')}`;
+      return iso === selectedISO;
+    });
+    const agendaItems = delDia.length > 0 ? delDia : pendientes;
 
     return `
       <div class="list-container">
+        ${pendientes.length > 0 && delDia.length === 0 ? `
+          <div style="background: #F0F9FF; border: 1px solid #BAE6FD; border-radius: var(--radius-md); padding: 10px 14px; font-size: 12.5px; color: #0369A1; margin-bottom: 6px;">
+            ℹ️ No hay visitas específicamente para el <strong>${this.getSelectedDateText()}</strong>. Mostrando todas las <strong>${pendientes.length} órdenes pendientes</strong>.
+          </div>
+        ` : ''}
         ${agendaItems.length === 0 ? `
           <div class="card" style="text-align: center; padding: 48px 20px;">
             <span style="font-size: 40px; display: block; margin-bottom: 12px;">📅</span>
-            <h3 style="font-size: 17px; font-weight: 700; color: var(--color-primary); margin-bottom: 6px;">No hay servicios agendados</h3>
+            <h3 style="font-size: 17px; font-weight: 700; color: var(--color-primary); margin-bottom: 6px;">No hay órdenes pendientes en agenda</h3>
             <p style="font-size: 14px; color: var(--text-muted); max-width: 460px; margin: 0 auto 20px auto;">
-              Programa una visita técnica, instalación o mantenimiento preventivo para hoy.
+              Programa una visita técnica, instalación o mantenimiento preventivo. Los servicios completados se muestran en "Servicios Dados".
             </p>
             <button class="btn btn-primary" onclick="App.openModal('modalNuevaOrden')">
               <span class="icon"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></span>
@@ -106,7 +121,6 @@ const ServiciosModule = {
           ${agendaItems.map(item => {
             let badgeClass = 'badge-programado';
             if (item.estado === 'En proceso') badgeClass = 'badge-en-proceso';
-            if (item.estado === 'Completado') badgeClass = 'badge-completado';
 
             return `
               <div class="service-item-card">
@@ -116,7 +130,7 @@ const ServiciosModule = {
                 <div class="service-item-content">
                   <div class="service-item-title">${item.titulo}</div>
                   <div class="service-item-client">
-                    👤 ${item.clienteNombre} &nbsp;•&nbsp; 🔧 Técnico: ${item.tecnico}
+                    📅 ${item.fechaFormato || item.fecha} &nbsp;•&nbsp; 👤 ${item.clienteNombre} &nbsp;•&nbsp; 🔧 Técnico: ${item.tecnico}
                   </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 10px;">
@@ -139,17 +153,20 @@ const ServiciosModule = {
   },
 
   renderOrdenes(servicios) {
-    if (!servicios || servicios.length === 0) {
+    // Solo órdenes pendientes (Programado o En proceso) - separadas de Servicios Dados
+    const ordenesPendientes = (servicios || []).filter(s => s && s.estado !== 'Completado' && s.estado !== 'Cancelado');
+
+    if (ordenesPendientes.length === 0) {
       return `
         <div class="card" style="text-align: center; padding: 48px 20px;">
           <span style="font-size: 40px; display: block; margin-bottom: 12px;">🔧</span>
-          <h3 style="font-size: 17px; font-weight: 700; color: var(--color-primary); margin-bottom: 6px;">No hay órdenes registradas</h3>
+          <h3 style="font-size: 17px; font-weight: 700; color: var(--color-primary); margin-bottom: 6px;">No hay órdenes pendientes</h3>
           <p style="font-size: 14px; color: var(--text-muted); max-width: 460px; margin: 0 auto 20px auto;">
-            Crea órdenes de trabajo para asignar tareas de instalación, reparación o mantenimiento a George Pujols.
+            Todas tus órdenes pendientes aparecerán aquí. Cuando marques una como "Completado", pasará automáticamente a "Servicios Dados".
           </p>
           <button class="btn btn-primary" onclick="App.openModal('modalNuevaOrden')">
             <span class="icon"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></span>
-            + Crear Primera Orden
+            + Crear Orden Pendiente
           </button>
         </div>
       `;
@@ -157,12 +174,15 @@ const ServiciosModule = {
 
     return `
       <div style="display: flex; flex-direction: column; gap: 14px;">
-        ${servicios.map(s => `
+        ${ordenesPendientes.map(s => `
           <div class="card" style="padding: 18px 20px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
               <div>
                 <span style="font-size: 11px; font-weight: 700; color: var(--color-secondary-blue); background: #E0F2FE; padding: 2px 8px; border-radius: var(--radius-sm);">
                   ${s.ordenId}
+                </span>
+                <span style="font-size: 11px; font-weight: 700; color: #92400E; background: #FEF3C7; padding: 2px 8px; border-radius: var(--radius-sm); margin-left: 6px;">
+                  Pendiente
                 </span>
                 <h3 style="font-size: 16px; font-weight: 700; color: var(--color-primary); margin-top: 4px;">
                   ${s.titulo}
@@ -175,7 +195,8 @@ const ServiciosModule = {
                 <select class="form-select" style="padding: 4px 8px; font-size: 12px; width: auto;" onchange="ServiciosModule.cambiarEstado('${s.id}', this.value)">
                   <option value="Programado" ${s.estado === 'Programado' ? 'selected' : ''}>Programado</option>
                   <option value="En proceso" ${s.estado === 'En proceso' ? 'selected' : ''}>En proceso</option>
-                  <option value="Completado" ${s.estado === 'Completado' ? 'selected' : ''}>Completado</option>
+                  <option value="Completado" ${s.estado === 'Completado' ? 'selected' : ''}>Completado (Mover a Servicios Dados)</option>
+                  <option value="Cancelado" ${s.estado === 'Cancelado' ? 'selected' : ''}>Cancelado</option>
                 </select>
               </div>
             </div>
@@ -189,7 +210,7 @@ const ServiciosModule = {
                 📅 ${s.fechaFormato} a las ${s.hora} &nbsp;|&nbsp; 👨‍🔧 ${s.tecnico}
               </div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <strong style="font-size: 15px; color: var(--color-primary);">RD$ ${s.costo.toLocaleString('en-US')}</strong>
+                <strong style="font-size: 15px; color: var(--color-primary);">RD$ ${Number(s.costo || 0).toLocaleString('en-US')}</strong>
                 <button class="btn btn-sm btn-outline" style="border-color: #25D366; color: #15803D;" onclick="ServiciosModule.enviarWhatsAppCita('${s.id}')" title="Enviar confirmación de cita por WhatsApp">
                   💬 WhatsApp
                 </button>
@@ -211,33 +232,63 @@ const ServiciosModule = {
   },
 
   renderHistorial(servicios) {
-    const terminados = servicios.filter(s => s.estado === 'Completado' || s.estado === 'Programado').slice(0, 5);
+    // Únicamente servicios completados (dados) - nunca órdenes pendientes ni programadas
+    const terminados = (servicios || []).filter(s => s && s.estado === 'Completado');
+    const cancelados = (servicios || []).filter(s => s && s.estado === 'Cancelado');
 
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">Historial de Órdenes Realizadas</div>
-          <span style="font-size: 12px; color: var(--text-muted);">Últimas semanas</span>
+          <div class="card-title">Servicios Dados (Completados)</div>
+          <span style="font-size: 12px; color: var(--text-muted);">${terminados.length} servicio(s) realizado(s)</span>
         </div>
         <div class="list-container">
           ${terminados.length === 0 ? `
             <div style="text-align: center; padding: 36px 16px; color: var(--text-muted);">
-              <p style="font-size: 14px;">No hay servicios completados en el historial todavía.</p>
+              <p style="font-size: 14px;">No hay servicios completados todavía. Las órdenes pendientes permanecen en "Órdenes Pendientes" hasta que se completen.</p>
             </div>
           ` : terminados.map(s => `
-            <div style="padding: 12px 14px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; font-size: 13px;">
+            <div style="padding: 12px 14px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; font-size: 13px; flex-wrap: wrap; gap: 10px;">
               <div>
                 <strong style="color: var(--color-primary);">${s.ordenId} - ${s.titulo}</strong>
-                <div style="font-size: 12px; color: var(--text-muted);">${s.clienteNombre} &nbsp;•&nbsp; ${s.fechaFormato}</div>
+                <div style="font-size: 12px; color: var(--text-muted);">${s.clienteNombre} &nbsp;•&nbsp; ${s.equipoNombre} &nbsp;•&nbsp; ${s.fechaFormato}</div>
               </div>
-              <div style="text-align: right;">
-                <span class="badge badge-completado">Completada con éxito</span>
-                <div style="font-size: 12px; font-weight: 700; color: var(--color-primary); margin-top: 2px;">RD$ ${s.costo.toLocaleString('en-US')}</div>
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <div style="text-align: right;">
+                  <span class="badge badge-completado">Servicio Dado</span>
+                  <div style="font-size: 12px; font-weight: 700; color: var(--color-primary); margin-top: 2px;">RD$ ${Number(s.costo || 0).toLocaleString('en-US')}</div>
+                </div>
+                <button class="btn btn-sm btn-primary" onclick="ServiciosModule.facturarOrden('${s.id}')">Facturar</button>
+                <button type="button" class="btn btn-sm btn-outline" onclick="ServiciosModule.openEditModal('${s.id}')" title="Modificar servicio">✏️</button>
+                <button type="button" class="btn btn-sm btn-outline" style="border-color: #EF4444; color: #EF4444;" onclick="ServiciosModule.confirmDelete('${s.id}')" title="Eliminar servicio">🗑️</button>
               </div>
             </div>
           `).join('')}
         </div>
       </div>
+
+      ${cancelados.length > 0 ? `
+        <div class="card" style="margin-top: 16px;">
+          <div class="card-header">
+            <div class="card-title" style="color: #991B1B;">Órdenes Canceladas</div>
+            <span style="font-size: 12px; color: var(--text-muted);">${cancelados.length}</span>
+          </div>
+          <div class="list-container">
+            ${cancelados.map(s => `
+              <div style="padding: 10px 14px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;">
+                <div>
+                  <strong>${s.ordenId} - ${s.titulo}</strong>
+                  <div style="font-size: 11.5px; color: var(--text-muted);">${s.clienteNombre} &nbsp;•&nbsp; ${s.fechaFormato}</div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span class="badge badge-cancelado">Cancelado</span>
+                  <button type="button" class="btn btn-sm btn-outline" onclick="ServiciosModule.openEditModal('${s.id}')" title="Modificar">✏️</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
     `;
   },
 

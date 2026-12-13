@@ -851,20 +851,31 @@ const GoogleSync = {
     await this.sincronizarBidireccional(mostrarAlerta);
   },
 
-  // Sincronización bidireccional completa: Subir datos locales a la nube + Descargar datos de la nube
+  // Sincronización bidireccional segura: Primero sube cola offline pendiente, luego descarga desde Google Sheets
   async sincronizarBidireccional(mostrarAlerta = false) {
     if (!this.spreadsheetId || !this.accessToken) return;
 
     try {
+      await this.asegurarTokenValido();
       await this.asegurarPestanasExistentes();
-      // 1. Subir registros locales hacia Google Sheets
-      await this.subirTodosLosDatosASheet();
-      // 2. Descargar registros actualizados desde Google Sheets
-      await this.descargarDatosDeSheet(mostrarAlerta);
-      // 3. Procesar cola offline
-      if (window.store && typeof window.store.procesarColaSincronizacion === 'function') {
-        window.store.procesarColaSincronizacion();
+
+      // 1. Subir únicamente elementos pendientes de cola offline para no sobrescribir datos de otros dispositivos
+      const cola = (window.store && window.store.getColaSincronizacion) ? window.store.getColaSincronizacion() : [];
+      if (Array.isArray(cola) && cola.length > 0) {
+        for (const entry of cola) {
+          if (!entry || !entry.item) continue;
+          if (entry.tipo === 'cliente') await this.sincronizarNuevoCliente(entry.item);
+          else if (entry.tipo === 'equipo') await this.sincronizarNuevoEquipo(entry.item);
+          else if (entry.tipo === 'servicio') await this.sincronizarNuevoServicio(entry.item);
+          else if (entry.tipo === 'factura') await this.sincronizarNuevaFactura(entry.item);
+        }
+        if (window.store && typeof window.store.procesarColaSincronizacion === 'function') {
+          window.store.procesarColaSincronizacion();
+        }
       }
+
+      // 2. Descargar registros actualizados desde Google Sheets (sin pisar clientes nuevos en la nube)
+      await this.descargarDatosDeSheet(mostrarAlerta);
     } catch (e) {
       console.warn('Error en sincronización bidireccional:', e);
       if (mostrarAlerta) {
@@ -875,7 +886,13 @@ const GoogleSync = {
 
   // Descargar todos los datos desde Google Sheets hacia la aplicación local
   async descargarDatosDeSheet(mostrarAlerta = false) {
-    if (!this.spreadsheetId || !this.accessToken) return;
+    await this.asegurarTokenValido();
+    if (!this.spreadsheetId || !this.accessToken) {
+      if (mostrarAlerta) {
+        alert('Por favor conecte su cuenta de Google Sheets para actualizar los datos.');
+      }
+      return;
+    }
     if (this.isSyncing) return;
     this.asegurarStoreValido();
     this.isSyncing = true;
@@ -893,29 +910,60 @@ const GoogleSync = {
         headers: { Authorization: `Bearer ${this.accessToken}` }
       });
 
+      if (resClientes.status === 401) {
+        this.accessToken = null;
+        this.tokenExpiresAt = 0;
+        localStorage.removeItem('pujols_google_token');
+        localStorage.removeItem('pujols_google_token_expiry');
+        this.actualizarIndicadorUI();
+        if (mostrarAlerta) {
+          alert('Tu sesión de Google expiró. Pulsa "Conectar Google Sheets" arriba para volver a sincronizar.');
+        }
+        return;
+      }
+
       if (resClientes.ok) {
         const data = await resClientes.json();
         if (data.values && data.values.length > 0) {
-          // Filtrar cualquier fila demo de Juan Pérez
-          const reales = data.values.filter(r => r[0] && r[1] && !(r[0] === 'C-001' && (r[1] || '').includes('Juan Pérez')));
+          // Aceptar cualquier fila con nombre en columna B (r[1]), incluso si fue agregada directo en Sheets sin ID en columna A
+          const reales = data.values
+            .map((r, idx) => ({ row: r, rowNum: idx + 2 }))
+            .filter(item => {
+              const r = item.row;
+              const nombre = r[1] ? String(r[1]).trim() : '';
+              const id = r[0] ? String(r[0]).trim() : '';
+              if (!nombre) return false;
+              if (id === 'C-001' && nombre.includes('Juan Pérez')) return false;
+              return true;
+            });
           
           if (reales.length > 0) {
-            window.store.state.clientes = reales.map(r => ({
-              id: r[0],
-              nombre: r[1],
-              iniciales: (r[1] || 'NC').substring(0, 2).toUpperCase(),
-              tipo: r[2] || 'Residencial',
-              telefono: window.PhoneUtil ? window.PhoneUtil.normalizeLocal(r[3]) : (r[3] || ''),
-              whatsapp: window.PhoneUtil ? window.PhoneUtil.normalizeLocal(r[4] || r[3]) : (r[4] || r[3] || ''),
-              correo: r[5] || '',
-              direccion: r[6] || '',
-              lat: r[7] ? Number(r[7]) : null,
-              lng: r[8] ? Number(r[8]) : null,
-              mapUrl: r[9] || (r[6] ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r[6])}` : ''),
-              fechaRegistro: r[10] || (window.DateUtil ? window.DateUtil.getLocalDateString() : new Date().toLocaleDateString('es-DO')),
-              equiposCount: 1,
-              avatarBg: '#0A2540'
-            }));
+            const clientesDescargados = reales.map(({ row: r, rowNum }) => {
+              const nombre = String(r[1]).trim();
+              const id = (r[0] && String(r[0]).trim()) ? String(r[0]).trim() : `C-SHT-${rowNum}`;
+              return {
+                id,
+                nombre,
+                iniciales: nombre.substring(0, 2).toUpperCase(),
+                tipo: r[2] || 'Residencial',
+                telefono: window.PhoneUtil ? window.PhoneUtil.normalizeLocal(r[3]) : (r[3] || ''),
+                whatsapp: window.PhoneUtil ? window.PhoneUtil.normalizeLocal(r[4] || r[3]) : (r[4] || r[3] || ''),
+                correo: r[5] || '',
+                direccion: r[6] || '',
+                lat: r[7] ? Number(r[7]) : null,
+                lng: r[8] ? Number(r[8]) : null,
+                mapUrl: r[9] || (r[6] ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r[6])}` : ''),
+                fechaRegistro: r[10] || (window.DateUtil ? window.DateUtil.getLocalDateString() : new Date().toLocaleDateString('es-DO')),
+                equiposCount: 0,
+                avatarBg: '#0A2540'
+              };
+            });
+
+            // Conservar clientes locales pendientes de sincronización que aún no estén en Sheets
+            const localesPendientes = (window.store.state.clientes || []).filter(lc =>
+              lc && lc.pendienteSincronizacion && !clientesDescargados.some(dc => dc.id === lc.id)
+            );
+            window.store.state.clientes = [...localesPendientes, ...clientesDescargados];
             clientesCount = window.store.state.clientes.length;
             window.store.state.indicadores.clientesTotal = clientesCount;
           }
@@ -990,10 +1038,22 @@ const GoogleSync = {
               descripcion: 'Servicio registrado y sincronizado desde Google Sheets.'
             }));
             serviciosCount = window.store.state.servicios.length;
-            window.store.state.indicadores.serviciosMes = serviciosCount;
-            window.store.state.indicadores.citasPendientes = window.store.state.servicios.filter(s => s.estado !== 'Completado').length;
+            if (window.store.recalcularIndicadoresServicios) {
+              window.store.recalcularIndicadoresServicios();
+            }
           }
         }
+      }
+
+      // Actualizar conteo real de equipos por cliente
+      if (Array.isArray(window.store.state.clientes) && Array.isArray(window.store.state.equipos)) {
+        window.store.state.clientes.forEach(c => {
+          const cnt = window.store.state.equipos.filter(eq =>
+            (eq.clienteId && eq.clienteId === c.id) ||
+            (eq.clienteNombre && c.nombre && eq.clienteNombre.toLowerCase() === c.nombre.toLowerCase())
+          ).length;
+          c.equiposCount = cnt;
+        });
       }
 
       // 3. Descargar Facturas (Facturas!A2:G)
@@ -1007,24 +1067,30 @@ const GoogleSync = {
         if (data.values && data.values.length > 0) {
           const reales = data.values.filter(r => r[0] && !(r[0] === 'F-000125' && (r[2] || '').includes('Juan Pérez')));
           if (reales.length > 0) {
-            window.store.state.facturas = reales.map(r => ({
-              numero: r[0],
-              fecha: r[1] || new Date().toLocaleDateString('es-DO'),
-              fechaISO: new Date().toISOString().split('T')[0],
-              fechaTexto: r[1] || 'Hoy',
-              clienteNombre: r[2] || 'Cliente',
-              clienteTelefono: r[6] || '',
-              estado: r[5] || 'Pendiente',
-              subtotal: Number(r[4]) || 0,
-              descuento: 0,
-              total: Number(r[4]) || 0,
-              items: [{
-                cantidad: 1,
-                descripcion: r[3] || 'Servicio técnico PUJOLS Servicios',
-                precioUnitario: Number(r[4]) || 0,
-                total: Number(r[4]) || 0
-              }]
-            }));
+            window.store.state.facturas = reales.map(r => {
+              const parsedFacDate = (window.DateUtil && window.DateUtil.parseDate) ? window.DateUtil.parseDate(r[1]) : null;
+              const fechaISO = parsedFacDate
+                ? `${parsedFacDate.year}-${String(parsedFacDate.month).padStart(2, '0')}-${String(parsedFacDate.day).padStart(2, '0')}`
+                : (window.DateUtil ? window.DateUtil.getISODate() : new Date().toISOString().split('T')[0]);
+              return {
+                numero: r[0],
+                fecha: r[1] || (window.DateUtil ? window.DateUtil.getLocalDateString() : new Date().toLocaleDateString('es-DO')),
+                fechaISO,
+                fechaTexto: r[1] || 'Hoy',
+                clienteNombre: r[2] || 'Cliente',
+                clienteTelefono: r[6] || '',
+                estado: r[5] || 'Pendiente',
+                subtotal: Number(r[4]) || 0,
+                descuento: 0,
+                total: Number(r[4]) || 0,
+                items: [{
+                  cantidad: 1,
+                  descripcion: r[3] || 'Servicio técnico PUJOLS Servicios',
+                  precioUnitario: Number(r[4]) || 0,
+                  total: Number(r[4]) || 0
+                }]
+              };
+            });
             facturasCount = window.store.state.facturas.length;
           }
         }

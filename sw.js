@@ -1,5 +1,5 @@
 ﻿// Service Worker for PUJOLS Servicios PWA
-const CACHE_NAME = 'pujols-servicios-v37';
+const CACHE_NAME = 'pujols-servicios-v38';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

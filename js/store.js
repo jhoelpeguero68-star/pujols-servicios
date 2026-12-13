@@ -97,6 +97,101 @@ const DateUtil = {
     } catch (e) {
       return fechaStr;
     }
+  },
+
+  // Parsear cualquier fecha guardada (YYYY-MM-DD, DD/MM/YYYY, ISO, o texto español) a { year, month, day, monthKey, dateObj }
+  parseDate(fechaStr) {
+    if (!fechaStr) return null;
+    if (fechaStr instanceof Date && !isNaN(fechaStr.getTime())) {
+      const y = fechaStr.getFullYear();
+      const m = fechaStr.getMonth() + 1;
+      const d = fechaStr.getDate();
+      return { year: y, month: m, day: d, monthKey: `${y}-${String(m).padStart(2, '0')}`, dateObj: fechaStr };
+    }
+    const s = String(fechaStr).trim();
+    if (!s) return null;
+
+    // 1. YYYY-MM-DD (o ISO YYYY-MM-DDTHH:mm...)
+    const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (isoMatch) {
+      const y = Number(isoMatch[1]);
+      const m = Number(isoMatch[2]);
+      const d = Number(isoMatch[3]);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return { year: y, month: m, day: d, monthKey: `${y}-${String(m).padStart(2, '0')}`, dateObj: new Date(y, m - 1, d, 12, 0, 0) };
+      }
+    }
+
+    // 2. DD/MM/YYYY o D/M/YYYY (formato local es-DO)
+    const dmyMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (dmyMatch) {
+      const d = Number(dmyMatch[1]);
+      const m = Number(dmyMatch[2]);
+      const y = Number(dmyMatch[3]);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return { year: y, month: m, day: d, monthKey: `${y}-${String(m).padStart(2, '0')}`, dateObj: new Date(y, m - 1, d, 12, 0, 0) };
+      }
+    }
+
+    // 3. Texto español ej. "1 nov 2026" o "13 dic 2026"
+    const mesesMap = {
+      ene: 1, enero: 1,
+      feb: 2, febrero: 2,
+      mar: 3, marzo: 3,
+      abr: 4, abril: 4,
+      may: 5, mayo: 5,
+      jun: 6, junio: 6,
+      jul: 7, julio: 7,
+      ago: 8, agosto: 8,
+      sep: 9, sept: 9, septiembre: 9,
+      oct: 10, octubre: 10,
+      nov: 11, noviembre: 11,
+      dic: 12, diciembre: 12
+    };
+    const txtMatch = s.toLowerCase().replace(/de\s+/g, '').match(/(\d{1,2})\s+([a-záéíóú]+)\s+(\d{4})/);
+    if (txtMatch) {
+      const d = Number(txtMatch[1]);
+      const m = mesesMap[txtMatch[2].replace('.', '')];
+      const y = Number(txtMatch[3]);
+      if (m && d >= 1 && d <= 31) {
+        return { year: y, month: m, day: d, monthKey: `${y}-${String(m).padStart(2, '0')}`, dateObj: new Date(y, m - 1, d, 12, 0, 0) };
+      }
+    }
+
+    const fallback = new Date(s);
+    if (!isNaN(fallback.getTime())) {
+      const y = fallback.getFullYear();
+      const m = fallback.getMonth() + 1;
+      const d = fallback.getDate();
+      return { year: y, month: m, day: d, monthKey: `${y}-${String(m).padStart(2, '0')}`, dateObj: fallback };
+    }
+    return null;
+  },
+
+  // Obtener clave YYYY-MM actual en Santo Domingo
+  getMonthKey(d = new Date()) {
+    const iso = this.getISODate(d);
+    return iso.slice(0, 7);
+  },
+
+  // Obtener etiqueta legible para YYYY-MM, ej: "Diciembre 2026" o corto "Dic 2026"
+  getMonthLabel(monthKey, short = false) {
+    if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return monthKey || '';
+    const [y, m] = monthKey.split('-').map(Number);
+    const mesesLargos = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+    const mesesCortos = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const nombre = short ? (mesesCortos[m - 1] || '') : (mesesLargos[m - 1] || '');
+    return `${nombre} ${y}`;
+  },
+
+  // Rango legible de un mes YYYY-MM, ej: "01 dic 2026 - 31 dic 2026"
+  getMonthRangeText(monthKey) {
+    if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return 'Todo el historial';
+    const [y, m] = monthKey.split('-').map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    const mesesCortos = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const mesC = mesesCortos[m - 1] || '';
+    return `01 ${mesC} ${y} - ${String(lastDay).padStart(2, '0')} ${mesC} ${y}`;
   }
 };
 window.DateUtil = DateUtil;
@@ -933,6 +1028,62 @@ class Store {
   constructor() {
     this.state = this.loadState();
     this.listeners = [];
+    if (this.state && this.state.datosLimpiados) {
+      this.recalcularFinanzas();
+      this.recalcularIndicadoresServicios();
+    }
+  }
+
+  // Genera un ID único incremental sin colisionar cuando se eliminan registros o se trabaja desde varios dispositivos
+  generateNextId(items, prefix, minStart = 1, padLen = 3, field = 'id') {
+    const list = Array.isArray(items) ? items : [];
+    let maxNum = minStart - 1;
+    const regex = new RegExp(`^${prefix.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}(\\d+)$`, 'i');
+    list.forEach(item => {
+      const val = item && item[field] ? String(item[field]).trim() : '';
+      const match = val.match(regex);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (!isNaN(n) && n > maxNum) maxNum = n;
+      }
+    });
+    let candidateNum = maxNum + 1;
+    let candidate = `${prefix}${String(candidateNum).padStart(padLen, '0')}`;
+    const existingSet = new Set(list.map(i => i && i[field]));
+    while (existingSet.has(candidate)) {
+      candidateNum += 1;
+      candidate = `${prefix}${String(candidateNum).padStart(padLen, '0')}`;
+    }
+    return candidate;
+  }
+
+  recalcularIndicadoresServicios() {
+    if (!this.state) return;
+    if (!this.state.indicadores) {
+      this.state.indicadores = { clientesTotal: 0, clientesNuevosMes: 0, serviciosMes: 0, serviciosNuevos: 0, citasPendientes: 0, citasTotalHoy: 0, ingresosMes: 0, ingresosVariacion: 0, egresosMes: 0, egresosVariacion: 0, resultadoNeto: 0, resultadoVariacion: 0 };
+    }
+    const clientes = Array.isArray(this.state.clientes) ? this.state.clientes : [];
+    const servicios = Array.isArray(this.state.servicios) ? this.state.servicios : [];
+    const currentMonth = DateUtil.getMonthKey();
+
+    this.state.indicadores.clientesTotal = clientes.length;
+    this.state.indicadores.clientesNuevosMes = clientes.filter(c => {
+      const p = DateUtil.parseDate(c.fechaRegistro);
+      return p && p.monthKey === currentMonth;
+    }).length;
+
+    // Separar claramente servicios dados (Completado) de órdenes pendientes (Programado / En proceso)
+    const completados = servicios.filter(s => s.estado === 'Completado');
+    const pendientes = servicios.filter(s => s.estado !== 'Completado' && s.estado !== 'Cancelado');
+    const completadosMes = completados.filter(s => {
+      const p = DateUtil.parseDate(s.fecha || s.fechaFormato);
+      return p && p.monthKey === currentMonth;
+    });
+
+    this.state.indicadores.serviciosMes = completadosMes.length > 0 ? completadosMes.length : completados.length;
+    this.state.indicadores.serviciosNuevos = completadosMes.length;
+    this.state.indicadores.citasPendientes = pendientes.length;
+    this.state.indicadores.citasTotalHoy = pendientes.length;
   }
 
   loadState() {
@@ -1090,8 +1241,7 @@ class Store {
   }
 
   addCliente(clienteData) {
-    const nextNum = this.state.clientes.length + 1;
-    const newId = `C-${String(nextNum).padStart(3, '0')}`;
+    const newId = this.generateNextId(this.state.clientes, 'C-', 1, 3, 'id');
     const nameParts = (clienteData.nombre || 'Nuevo').trim().split(' ');
     const initials = nameParts.length > 1
       ? (nameParts[0][0] + nameParts[1][0]).toUpperCase()
@@ -1211,8 +1361,7 @@ class Store {
   }
 
   addEquipo(equipoData) {
-    const nextNum = this.state.equipos.length + 1;
-    const newId = `EQ-${String(nextNum).padStart(3, '0')}`;
+    const newId = this.generateNextId(this.state.equipos, 'EQ-', 1, 3, 'id');
     const cliente = this.getClienteById(equipoData.clienteId);
 
     let icono = 'ac';
@@ -1303,10 +1452,9 @@ class Store {
   }
 
   addServicio(servicioData) {
-    const nextNum = this.state.servicios.length + 1;
-    const nextOrd = 40 + nextNum;
-    const newId = `SRV-${100 + nextNum}`;
-    const newOrdenId = `OT-2026-${String(nextOrd).padStart(3, '0')}`;
+    const yearNow = new Date().getFullYear();
+    const newId = this.generateNextId(this.state.servicios, 'SRV-', 101, 3, 'id');
+    const newOrdenId = this.generateNextId(this.state.servicios, `OT-${yearNow}-`, 1, 3, 'ordenId');
     const cliente = this.getClienteById(servicioData.clienteId);
     const equipo = this.state.equipos.find(e => e.id === servicioData.equipoId);
 
@@ -1329,7 +1477,7 @@ class Store {
     };
 
     this.state.servicios.unshift(newServicio);
-    this.state.indicadores.serviciosMes += 1;
+    this.recalcularIndicadoresServicios();
     this.saveState();
 
     if (navigator.onLine && window.GoogleSync && window.GoogleSync.sincronizarNuevoServicio) {
@@ -1343,6 +1491,7 @@ class Store {
     const srv = this.state.servicios.find(s => s.id === servicioId);
     if (srv) {
       srv.estado = nuevoEstado;
+      this.recalcularIndicadoresServicios();
       this.saveState();
 
       if (navigator.onLine && window.GoogleSync && window.GoogleSync.sincronizarNuevoServicio) {
@@ -1370,6 +1519,7 @@ class Store {
     if (updatedData.costo !== undefined) srv.costo = Number(updatedData.costo) || srv.costo;
     if (updatedData.descripcion !== undefined) srv.descripcion = updatedData.descripcion;
 
+    this.recalcularIndicadoresServicios();
     this.saveState();
 
     if (navigator.onLine && window.GoogleSync && window.GoogleSync.sincronizarNuevoServicio) {
@@ -1402,8 +1552,7 @@ class Store {
   }
 
   addFactura(facturaData) {
-    const nextNum = 125 + this.state.facturas.length;
-    const newNumero = `F-${String(nextNum).padStart(6, '0')}`;
+    const newNumero = this.generateNextId(this.state.facturas, 'F-', 125, 6, 'numero');
     const cliente = this.getClienteById(facturaData.clienteId);
 
     const newFactura = {
@@ -1562,6 +1711,52 @@ class Store {
     return this.state.finanzas;
   }
 
+  getFinanzasPorMes(monthKey = null) {
+    if (!this.state.finanzas) {
+      this.recalcularFinanzas();
+    }
+    const txs = Array.isArray(this.state.finanzas.transacciones) ? this.state.finanzas.transacciones : [];
+    const currentMonthKey = DateUtil.getMonthKey();
+    const targetMonth = monthKey || currentMonthKey;
+
+    // Construir lista de meses disponibles (mes actual + meses con transacciones, ordenados del más reciente al más antiguo)
+    const monthSet = new Set([currentMonthKey]);
+    txs.forEach(t => {
+      const parsed = DateUtil.parseDate(t.fecha);
+      if (parsed && parsed.monthKey) {
+        monthSet.add(parsed.monthKey);
+      }
+    });
+    const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+
+    const filteredTxs = targetMonth === 'todos'
+      ? txs
+      : txs.filter(t => {
+          const parsed = DateUtil.parseDate(t.fecha);
+          const mk = parsed ? parsed.monthKey : currentMonthKey;
+          return mk === targetMonth;
+        });
+
+    const ingresos = filteredTxs
+      .filter(t => t.tipo === 'Ingreso')
+      .reduce((sum, t) => sum + (Number(t.monto) || 0), 0);
+    const egresos = filteredTxs
+      .filter(t => t.tipo === 'Egreso')
+      .reduce((sum, t) => sum + (Number(t.monto) || 0), 0);
+
+    return {
+      monthKey: targetMonth,
+      rangoSeleccionado: targetMonth === 'todos' ? 'Todo el historial acumulado' : DateUtil.getMonthRangeText(targetMonth),
+      periodoLabel: targetMonth === 'todos' ? 'Todo el historial' : DateUtil.getMonthLabel(targetMonth, false),
+      ingresos,
+      egresos,
+      resultadoNeto: ingresos - egresos,
+      transacciones: filteredTxs,
+      resumenMensual: Array.isArray(this.state.finanzas.resumenMensual) ? this.state.finanzas.resumenMensual : [],
+      availableMonths
+    };
+  }
+
   recalcularFinanzas() {
     if (!this.state.finanzas) {
       this.state.finanzas = { ingresos: 0, egresos: 0, resultadoNeto: 0, transacciones: [], resumenMensual: [] };
@@ -1571,23 +1766,69 @@ class Store {
     }
 
     const txs = this.state.finanzas.transacciones;
-    const totalIngresos = txs
-      .filter(t => t.tipo === 'Ingreso')
-      .reduce((sum, t) => sum + (Number(t.monto) || 0), 0);
-    const totalEgresos = txs
-      .filter(t => t.tipo === 'Egreso')
-      .reduce((sum, t) => sum + (Number(t.monto) || 0), 0);
+    const currentMonthKey = DateUtil.getMonthKey();
 
-    this.state.finanzas.ingresos = totalIngresos;
-    this.state.finanzas.egresos = totalEgresos;
-    this.state.finanzas.resultadoNeto = totalIngresos - totalEgresos;
+    // Agrupar transacciones por mes real (YYYY-MM) para cortes mensuales y gráfica mensual
+    const byMonth = {};
+    txs.forEach(t => {
+      const parsed = DateUtil.parseDate(t.fecha);
+      const mk = (parsed && parsed.monthKey) ? parsed.monthKey : currentMonthKey;
+      if (!byMonth[mk]) {
+        byMonth[mk] = { ingresos: 0, egresos: 0 };
+      }
+      const monto = Number(t.monto) || 0;
+      if (t.tipo === 'Ingreso') byMonth[mk].ingresos += monto;
+      else if (t.tipo === 'Egreso') byMonth[mk].egresos += monto;
+    });
+
+    if (!byMonth[currentMonthKey]) {
+      byMonth[currentMonthKey] = { ingresos: 0, egresos: 0 };
+    }
+
+    const sortedKeys = Object.keys(byMonth).sort();
+    const recentKeys = sortedKeys.slice(-12);
+    this.state.finanzas.resumenMensual = recentKeys.map(mk => {
+      const item = byMonth[mk];
+      return {
+        monthKey: mk,
+        mes: DateUtil.getMonthLabel(mk, true),
+        ingresos: item.ingresos,
+        egresos: item.egresos,
+        resultado: item.ingresos - item.egresos
+      };
+    });
+
+    // Corte del mes actual para los indicadores y resumen principal
+    const mesActualData = byMonth[currentMonthKey] || { ingresos: 0, egresos: 0 };
+    const ingresosMes = mesActualData.ingresos;
+    const egresosMes = mesActualData.egresos;
+    const resultadoMes = ingresosMes - egresosMes;
+
+    this.state.finanzas.rangoSeleccionado = DateUtil.getMonthRangeText(currentMonthKey);
+    this.state.finanzas.ingresos = ingresosMes;
+    this.state.finanzas.egresos = egresosMes;
+    this.state.finanzas.resultadoNeto = resultadoMes;
+
+    // Calcular variación real respecto al mes anterior si hay datos
+    const [cy, cm] = currentMonthKey.split('-').map(Number);
+    const prevDate = new Date(cy, cm - 2, 1);
+    const prevKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+    const prevData = byMonth[prevKey];
+
+    const calcVar = (cur, prev) => {
+      if (!prev || prev === 0) return 0;
+      return Math.round(((cur - prev) / Math.abs(prev)) * 100);
+    };
 
     if (!this.state.indicadores) {
       this.state.indicadores = { ingresosMes: 0, egresosMes: 0, resultadoNeto: 0, serviciosMes: 0, clientesTotal: 0 };
     }
-    this.state.indicadores.ingresosMes = totalIngresos;
-    this.state.indicadores.egresosMes = totalEgresos;
-    this.state.indicadores.resultadoNeto = this.state.finanzas.resultadoNeto;
+    this.state.indicadores.ingresosMes = ingresosMes;
+    this.state.indicadores.egresosMes = egresosMes;
+    this.state.indicadores.resultadoNeto = resultadoMes;
+    this.state.indicadores.ingresosVariacion = prevData ? calcVar(ingresosMes, prevData.ingresos) : 0;
+    this.state.indicadores.egresosVariacion = prevData ? calcVar(egresosMes, prevData.egresos) : 0;
+    this.state.indicadores.resultadoVariacion = prevData ? calcVar(resultadoMes, prevData.ingresos - prevData.egresos) : 0;
   }
 
   addTransaccion(txData) {
@@ -1849,16 +2090,45 @@ class Store {
 
     // Si los datos demo fueron limpiados o la app está operando con datos reales de producción
     if (this.state.datosLimpiados || (clientes.length === 0 && servicios.length === 0)) {
-      let filteredSrv = servicios.filter(s => {
+      const currentMonthKey = DateUtil.getMonthKey();
+      let targetMonthKey = null;
+      if (mes === 'actual' || mes === 'Oct') {
+        targetMonthKey = currentMonthKey;
+      } else if (mes === 'anterior') {
+        const [cy, cm] = currentMonthKey.split('-').map(Number);
+        const prevDate = new Date(cy, cm - 2, 1);
+        targetMonthKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+      } else if (mes && /^\d{4}-\d{2}$/.test(mes)) {
+        targetMonthKey = mes;
+      }
+
+      const matchesMonth = (fechaVal) => {
+        if (!targetMonthKey) return true; // 'todos'
+        const parsed = DateUtil.parseDate(fechaVal);
+        const mk = parsed ? parsed.monthKey : currentMonthKey;
+        return mk === targetMonthKey;
+      };
+
+      const filteredSrv = servicios.filter(s => {
+        if (!matchesMonth(s.fecha || s.fechaFormato)) return false;
         if (tipoServicio !== 'todos' && s.tipo !== tipoServicio) return false;
         if (tipoEquipo !== 'todos' && !(s.equipoNombre || '').toLowerCase().includes(tipoEquipo.toLowerCase())) return false;
         return true;
       });
 
+      const filteredFacturas = facturas.filter(f => {
+        if (f.estado !== 'Pagada') return false;
+        if (!matchesMonth(f.fechaISO || f.fecha)) return false;
+        const desc = ((f.items && f.items[0] && f.items[0].descripcion) || '').toLowerCase();
+        if (tipoServicio !== 'todos' && !desc.includes(tipoServicio.toLowerCase())) return false;
+        if (tipoEquipo !== 'todos' && !desc.includes(tipoEquipo.toLowerCase())) return false;
+        return true;
+      });
+
       const totalServicios = filteredSrv.length;
-      let totalIngresos = facturas
-        .filter(f => f.estado === 'Pagada')
-        .reduce((sum, f) => sum + (Number(f.total) || 0), 0);
+      const totalIngresosFacturas = filteredFacturas.reduce((sum, f) => sum + (Number(f.total) || 0), 0);
+      const totalIngresosServicios = filteredSrv.filter(s => s.estado === 'Completado').reduce((sum, s) => sum + (Number(s.costo) || 0), 0);
+      const totalIngresos = totalIngresosFacturas > 0 ? totalIngresosFacturas : totalIngresosServicios;
 
       const ticketPromedio = totalServicios > 0 ? Math.round(totalIngresos / totalServicios) : (totalIngresos > 0 ? totalIngresos : 0);
 
@@ -1878,19 +2148,71 @@ class Store {
       const pRep = totalServicios > 0 ? Math.round((srvRep / totalServicios) * 100) : 0;
       const pInst = totalServicios > 0 ? Math.round((srvInst / totalServicios) * 100) : 0;
 
-      const semSrv = Math.round(totalServicios / 4);
-      const semIng = Math.round(totalIngresos / 4);
+      let series = [];
+      let isMultiMonth = false;
 
-      const series = [
-        { label: 'Sem 1', servicios: semSrv, ingresos: semIng },
-        { label: 'Sem 2', servicios: semSrv, ingresos: semIng },
-        { label: 'Sem 3', servicios: semSrv, ingresos: semIng },
-        { label: 'Sem 4', servicios: Math.max(0, totalServicios - (semSrv * 3)), ingresos: Math.max(0, totalIngresos - (semIng * 3)) }
-      ];
+      if (!targetMonthKey) {
+        // Todo el periodo: agrupar por mes real
+        isMultiMonth = true;
+        const monthBuckets = {};
+        filteredSrv.forEach(s => {
+          const parsed = DateUtil.parseDate(s.fecha || s.fechaFormato);
+          const mk = parsed ? parsed.monthKey : currentMonthKey;
+          if (!monthBuckets[mk]) monthBuckets[mk] = { servicios: 0, ingresos: 0 };
+          monthBuckets[mk].servicios += 1;
+          if (totalIngresosFacturas === 0 && s.estado === 'Completado') {
+            monthBuckets[mk].ingresos += (Number(s.costo) || 0);
+          }
+        });
+        if (totalIngresosFacturas > 0) {
+          filteredFacturas.forEach(f => {
+            const parsed = DateUtil.parseDate(f.fechaISO || f.fecha);
+            const mk = parsed ? parsed.monthKey : currentMonthKey;
+            if (!monthBuckets[mk]) monthBuckets[mk] = { servicios: 0, ingresos: 0 };
+            monthBuckets[mk].ingresos += (Number(f.total) || 0);
+          });
+        }
+        const sortedKeys = Object.keys(monthBuckets).sort().slice(-6);
+        series = sortedKeys.map(mk => ({
+          label: DateUtil.getMonthLabel(mk, true),
+          servicios: monthBuckets[mk].servicios,
+          ingresos: monthBuckets[mk].ingresos
+        }));
+      } else {
+        // Mes específico: agrupar por semana real del mes (días 1-7, 8-14, 15-21, 22-31)
+        const weeks = [
+          { label: 'Sem 1', servicios: 0, ingresos: 0 },
+          { label: 'Sem 2', servicios: 0, ingresos: 0 },
+          { label: 'Sem 3', servicios: 0, ingresos: 0 },
+          { label: 'Sem 4', servicios: 0, ingresos: 0 }
+        ];
+        const getWeekIndex = (day) => {
+          if (day <= 7) return 0;
+          if (day <= 14) return 1;
+          if (day <= 21) return 2;
+          return 3;
+        };
+        filteredSrv.forEach(s => {
+          const parsed = DateUtil.parseDate(s.fecha || s.fechaFormato);
+          const idx = parsed ? getWeekIndex(parsed.day) : 0;
+          weeks[idx].servicios += 1;
+          if (totalIngresosFacturas === 0 && s.estado === 'Completado') {
+            weeks[idx].ingresos += (Number(s.costo) || 0);
+          }
+        });
+        if (totalIngresosFacturas > 0) {
+          filteredFacturas.forEach(f => {
+            const parsed = DateUtil.parseDate(f.fechaISO || f.fecha);
+            const idx = parsed ? getWeekIndex(parsed.day) : 0;
+            weeks[idx].ingresos += (Number(f.total) || 0);
+          });
+        }
+        series = weeks;
+      }
 
       return {
-        isMultiMonth: false,
-        periodoNombre: 'Producción Real',
+        isMultiMonth,
+        periodoNombre: targetMonthKey ? DateUtil.getMonthLabel(targetMonthKey, false) : 'Todo el Periodo',
         totalServicios,
         totalIngresos,
         ticketPromedio,

@@ -2,19 +2,46 @@
 
 const FinanzasModule = {
   currentTab: 'resumen', // 'resumen' | 'ingresos' | 'egresos'
+  selectedMonth: null,   // 'YYYY-MM' | 'todos' (por defecto mes actual)
+  selectedChartIndex: null,
+
+  getActiveMonth() {
+    if (this.selectedMonth) return this.selectedMonth;
+    return window.DateUtil ? window.DateUtil.getMonthKey() : new Date().toISOString().slice(0, 7);
+  },
 
   render(container) {
     if (!container) return;
 
     try {
-      const fin = (window.store && window.store.getFinanzas) ? window.store.getFinanzas() : { ingresos: 0, egresos: 0, resultadoNeto: 0, transacciones: [], resumenMensual: [] };
+      const activeMonth = this.getActiveMonth();
+      const fin = (window.store && window.store.getFinanzasPorMes)
+        ? window.store.getFinanzasPorMes(activeMonth)
+        : ((window.store && window.store.getFinanzas) ? window.store.getFinanzas() : { ingresos: 0, egresos: 0, resultadoNeto: 0, transacciones: [], resumenMensual: [], availableMonths: [] });
       const transacciones = fin.transacciones || [];
 
-    const txFiltered = transacciones.filter(t => {
-      if (this.currentTab === 'ingresos') return t.tipo === 'Ingreso';
-      if (this.currentTab === 'egresos') return t.tipo === 'Egreso';
-      return true;
-    });
+      const txFiltered = transacciones.filter(t => {
+        if (this.currentTab === 'ingresos') return t.tipo === 'Ingreso';
+        if (this.currentTab === 'egresos') return t.tipo === 'Egreso';
+        return true;
+      });
+
+      const availableMonths = Array.isArray(fin.availableMonths) && fin.availableMonths.length > 0
+        ? fin.availableMonths
+        : [activeMonth];
+      const currentMonthKey = window.DateUtil ? window.DateUtil.getMonthKey() : '';
+      const resumenMensual = Array.isArray(fin.resumenMensual) ? fin.resumenMensual : [];
+
+      if (this.selectedChartIndex === null && resumenMensual.length > 0) {
+        const idxActual = resumenMensual.findIndex(m => m.monthKey === activeMonth);
+        this.selectedChartIndex = idxActual !== -1 ? idxActual : resumenMensual.length - 1;
+      } else if (this.selectedChartIndex !== null && this.selectedChartIndex >= resumenMensual.length) {
+        this.selectedChartIndex = resumenMensual.length > 0 ? resumenMensual.length - 1 : null;
+      }
+
+      const rentabilidadPct = fin.ingresos > 0
+        ? Math.round((fin.resultadoNeto / fin.ingresos) * 100)
+        : 0;
 
     container.innerHTML = `
       <!-- Cabecera de Finanzas -->
@@ -45,9 +72,16 @@ const FinanzasModule = {
           </button>
         </div>
 
-        <div class="date-selector-pill">
-          <span class="icon" style="width: 16px; height: 16px; color: var(--color-accent);"><svg viewBox="0 0 24 24"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11z"/></svg></span>
-          <span>${fin.rangoSeleccionado}</span>
+        <div class="date-selector-pill" style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;">
+          <span class="icon" style="width: 16px; height: 16px; color: var(--color-accent); flex-shrink: 0;"><svg viewBox="0 0 24 24"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11z"/></svg></span>
+          <select id="finanzasMonthSelector" aria-label="Seleccionar mes de corte" onchange="FinanzasModule.setMonth(this.value)" style="border: none; background: transparent; font-size: 13px; font-weight: 700; color: var(--color-primary); cursor: pointer; outline: none; padding-right: 4px;">
+            ${availableMonths.map(mk => {
+              const label = window.DateUtil ? window.DateUtil.getMonthLabel(mk, false) : mk;
+              const isCurrent = mk === currentMonthKey;
+              return `<option value="${mk}" ${activeMonth === mk ? 'selected' : ''}>Corte: ${label}${isCurrent ? ' (Actual)' : ''}</option>`;
+            }).join('')}
+            <option value="todos" ${activeMonth === 'todos' ? 'selected' : ''}>Todo el historial (Acumulado)</option>
+          </select>
         </div>
       </div>
 
@@ -58,8 +92,8 @@ const FinanzasModule = {
             <span class="icon" style="width: 16px; height: 16px;"><svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
             <span>Ingresos</span>
           </div>
-          <div class="finance-card-amount">RD$ ${fin.ingresos.toLocaleString('en-US')}</div>
-          <div class="finance-card-sub text-muted">Mes actual</div>
+          <div class="finance-card-amount">RD$ ${Number(fin.ingresos || 0).toLocaleString('en-US')}</div>
+          <div class="finance-card-sub text-muted">${fin.rangoSeleccionado || 'Mes seleccionado'}</div>
         </div>
 
         <div class="finance-card">
@@ -67,8 +101,8 @@ const FinanzasModule = {
             <span class="icon" style="width: 16px; height: 16px;"><svg viewBox="0 0 24 24"><path d="M5 15h4v6h6v-6h4l-7-7-7 7zM5 4h14v2H5V4z"/></svg></span>
             <span>Egresos</span>
           </div>
-          <div class="finance-card-amount">RD$ ${fin.egresos.toLocaleString('en-US')}</div>
-          <div class="finance-card-sub text-muted">Gastos operativos y repuestos</div>
+          <div class="finance-card-amount">RD$ ${Number(fin.egresos || 0).toLocaleString('en-US')}</div>
+          <div class="finance-card-sub text-muted">Gastos operativos del corte</div>
         </div>
 
         <div class="finance-card" style="border-left: 3px solid var(--color-accent);">
@@ -76,16 +110,19 @@ const FinanzasModule = {
             <span class="icon" style="width: 16px; height: 16px;"><svg viewBox="0 0 24 24"><path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg></span>
             <span>Resultado neto</span>
           </div>
-          <div class="finance-card-amount highlight">RD$ ${fin.resultadoNeto.toLocaleString('en-US')}</div>
-          <div class="finance-card-sub text-success">Rentabilidad +${Math.round((fin.resultadoNeto / (fin.ingresos || 1)) * 100)}%</div>
+          <div class="finance-card-amount highlight" style="color: ${fin.resultadoNeto < 0 ? '#EF4444' : ''};">RD$ ${Number(fin.resultadoNeto || 0).toLocaleString('en-US')}</div>
+          <div class="finance-card-sub ${fin.resultadoNeto >= 0 ? 'text-success' : 'text-danger'}">Rentabilidad ${rentabilidadPct >= 0 ? '+' : ''}${rentabilidadPct}%</div>
         </div>
       </div>
 
-      <!-- Gráfico de Resumen Mensual (Exacto al Mockup) -->
+      <!-- Gráfico de Resumen Mensual Interactivo -->
       <div class="card" style="margin-bottom: 24px;">
         <div class="card-header">
-          <div class="card-title">Resumen mensual</div>
-          <div style="display: flex; gap: 14px; align-items: center; font-size: 12px;">
+          <div>
+            <div class="card-title">Resumen mensual</div>
+            <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">Toca o haz clic en un mes para ver el detalle y cambiar el corte</div>
+          </div>
+          <div style="display: flex; gap: 14px; align-items: center; font-size: 12px; flex-wrap: wrap;">
             <span style="display: flex; align-items: center; gap: 5px;">
               <span style="width: 10px; height: 10px; background: #00AEEF; border-radius: 2px;"></span> Ingresos
             </span>
@@ -100,7 +137,7 @@ const FinanzasModule = {
 
         <!-- Render SVG Bar Chart -->
         <div style="width: 100%; overflow-x: auto; padding: 10px 0;">
-          ${this.renderMonthlyChart(fin.resumenMensual)}
+          ${this.renderMonthlyChart(resumenMensual)}
         </div>
       </div>
 
@@ -169,60 +206,122 @@ const FinanzasModule = {
   },
 
   renderMonthlyChart(data) {
-    const maxVal = 120000;
+    if (!Array.isArray(data) || data.length === 0) {
+      return `
+        <div style="text-align: center; padding: 36px 20px; background: #F8FAFC; border-radius: var(--radius-md); border: 1px dashed #CBD5E1;">
+          <div style="font-size: 32px; margin-bottom: 6px;">📈</div>
+          <div style="font-size: 14.5px; font-weight: 700; color: var(--color-primary);">Sin movimientos financieros todavía</div>
+          <p style="font-size: 12.5px; color: var(--text-muted); margin: 4px 0 0 0;">Registra un ingreso, factura pagada o gasto para ver la evolución mensual.</p>
+        </div>
+      `;
+    }
+
+    const rawMax = Math.max(
+      ...data.map(d => Math.max(Number(d.ingresos) || 0, Number(d.egresos) || 0, Math.abs(Number(d.resultado) || 0))),
+      1000
+    );
+    // Redondear escala máxima hacia arriba de forma limpia
+    const stepBase = rawMax <= 10000 ? 5000 : (rawMax <= 50000 ? 10000 : 25000);
+    const maxVal = Math.ceil(rawMax / stepBase) * stepBase;
+
     const chartHeight = 220;
-    const chartWidth = 600;
     const barWidth = 18;
-    const groupGap = 120;
-    const startX = 80;
+    const groupWidth = Math.max(105, Math.floor(520 / data.length));
+    const startX = 85;
+    const chartWidth = Math.max(600, startX + data.length * groupWidth + 30);
+
+    const selIdx = (this.selectedChartIndex !== null && data[this.selectedChartIndex])
+      ? this.selectedChartIndex
+      : data.length - 1;
+    const selItem = data[selIdx];
+
+    const formatK = (val) => {
+      if (val >= 1000) return `RD$ ${Math.round(val).toLocaleString('en-US')}`;
+      return `RD$ ${val}`;
+    };
 
     return `
-      <svg viewBox="0 0 ${chartWidth} ${chartHeight + 40}" style="width: 100%; max-width: 650px; height: auto; display: block; margin: 0 auto; font-family: inherit;">
-        <!-- Grid horizontal lines -->
-        <line x1="60" y1="30" x2="${chartWidth - 20}" y2="30" stroke="#E2E8F0" stroke-dasharray="3,3" />
-        <text x="50" y="34" font-size="10" fill="#94A3B8" text-anchor="end">RD$ 120,000</text>
+      <svg viewBox="0 0 ${chartWidth} ${chartHeight + 45}" style="width: 100%; max-width: 720px; height: auto; display: block; margin: 0 auto; font-family: inherit;">
+        <!-- Líneas guía horizontales con escala dinámica -->
+        <line x1="72" y1="30" x2="${chartWidth - 20}" y2="30" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="64" y="34" font-size="10" fill="#64748B" text-anchor="end">${formatK(maxVal)}</text>
 
-        <line x1="60" y1="90" x2="${chartWidth - 20}" y2="90" stroke="#E2E8F0" stroke-dasharray="3,3" />
-        <text x="50" y="94" font-size="10" fill="#94A3B8" text-anchor="end">RD$ 80,000</text>
+        <line x1="72" y1="90" x2="${chartWidth - 20}" y2="90" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="64" y="94" font-size="10" fill="#64748B" text-anchor="end">${formatK(Math.round(maxVal * 0.66))}</text>
 
-        <line x1="60" y1="150" x2="${chartWidth - 20}" y2="150" stroke="#E2E8F0" stroke-dasharray="3,3" />
-        <text x="50" y="154" font-size="10" fill="#94A3B8" text-anchor="end">RD$ 40,000</text>
+        <line x1="72" y1="150" x2="${chartWidth - 20}" y2="150" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="64" y="154" font-size="10" fill="#64748B" text-anchor="end">${formatK(Math.round(maxVal * 0.33))}</text>
 
-        <line x1="60" y1="210" x2="${chartWidth - 20}" y2="210" stroke="#CBD5E1" stroke-width="1.5" />
-        <text x="50" y="214" font-size="10" fill="#94A3B8" text-anchor="end">RD$ 0</text>
+        <line x1="72" y1="210" x2="${chartWidth - 20}" y2="210" stroke="#CBD5E1" stroke-width="1.5" />
+        <text x="64" y="214" font-size="10" fill="#64748B" text-anchor="end">RD$ 0</text>
 
-        <!-- Groups for each month -->
+        <!-- Grupos por cada mes -->
         ${data.map((item, index) => {
-          const gx = startX + (index * groupGap);
-          const hIngresos = (item.ingresos / maxVal) * 180;
-          const hEgresos = (item.egresos / maxVal) * 180;
-          const hResultado = (item.resultado / maxVal) * 180;
+          const gx = startX + (index * groupWidth) + Math.max(0, (groupWidth - 70) / 2);
+          const ingVal = Math.max(0, Number(item.ingresos) || 0);
+          const egrVal = Math.max(0, Number(item.egresos) || 0);
+          const resVal = Math.max(0, Number(item.resultado) || 0);
+
+          const hIngresos = ingVal > 0 ? Math.max(6, (ingVal / maxVal) * 180) : 2;
+          const hEgresos = egrVal > 0 ? Math.max(6, (egrVal / maxVal) * 180) : 2;
+          const hResultado = resVal > 0 ? Math.max(6, (resVal / maxVal) * 180) : 2;
 
           const yIngresos = 210 - hIngresos;
           const yEgresos = 210 - hEgresos;
           const yResultado = 210 - hResultado;
+          const isSelected = index === selIdx;
 
           return `
-            <g transform="translate(${gx}, 0)">
-              <!-- Bar Ingresos -->
+            <g transform="translate(${gx}, 0)" style="cursor: pointer;" onclick="FinanzasModule.selectChartMonth(${index})">
+              ${isSelected ? `<rect x="-8" y="18" width="${(barWidth * 3) + 24}" height="202" rx="8" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1.5" />` : ''}
+              <!-- Barra Ingresos -->
               <rect x="0" y="${yIngresos}" width="${barWidth}" height="${hIngresos}" rx="4" fill="#00AEEF">
-                <title>${item.mes} - Ingresos: RD$ ${item.ingresos.toLocaleString('en-US')}</title>
+                <title>${item.mes} - Ingresos: RD$ ${ingVal.toLocaleString('en-US')}</title>
               </rect>
-              <!-- Bar Egresos -->
+              <!-- Barra Egresos -->
               <rect x="${barWidth + 4}" y="${yEgresos}" width="${barWidth}" height="${hEgresos}" rx="4" fill="#EF4444">
-                <title>${item.mes} - Egresos: RD$ ${item.egresos.toLocaleString('en-US')}</title>
+                <title>${item.mes} - Egresos: RD$ ${egrVal.toLocaleString('en-US')}</title>
               </rect>
-              <!-- Bar Resultado -->
-              <rect x="${(barWidth + 4) * 2}" y="${yResultado}" width="${barWidth}" height="${hResultado}" rx="4" fill="#0A2540">
-                <title>${item.mes} - Resultado: RD$ ${item.resultado.toLocaleString('en-US')}</title>
+              <!-- Barra Resultado -->
+              <rect x="${(barWidth + 4) * 2}" y="${yResultado}" width="${barWidth}" height="${hResultado}" rx="4" fill="${(Number(item.resultado) || 0) < 0 ? '#991B1B' : '#0A2540'}">
+                <title>${item.mes} - Resultado: RD$ ${(Number(item.resultado) || 0).toLocaleString('en-US')}</title>
               </rect>
-              <!-- Month Label -->
-              <text x="${barWidth * 1.5 + 4}" y="232" font-size="12" font-weight="700" fill="#0A2540" text-anchor="middle">${item.mes}</text>
+              <!-- Etiqueta del mes -->
+              <text x="${barWidth * 1.5 + 4}" y="232" font-size="11.5" font-weight="${isSelected ? '800' : '600'}" fill="${isSelected ? '#0284C7' : '#0A2540'}" text-anchor="middle">${item.mes}</text>
             </g>
           `;
         }).join('')}
       </svg>
+
+      <!-- Detalle interactivo del mes seleccionado (funciona con toque en móvil y clic en PC) -->
+      ${selItem ? `
+        <div style="margin-top: 12px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: var(--radius-md); padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 12.5px;">
+            <strong style="color: var(--color-primary);">📊 ${selItem.mes}:</strong>
+            <span style="color: #0284C7; font-weight: 700;">Ingresos: RD$ ${Number(selItem.ingresos || 0).toLocaleString('en-US')}</span>
+            <span style="color: #EF4444; font-weight: 700;">Egresos: RD$ ${Number(selItem.egresos || 0).toLocaleString('en-US')}</span>
+            <span style="color: ${Number(selItem.resultado || 0) >= 0 ? '#166534' : '#991B1B'}; font-weight: 800;">Neto: RD$ ${Number(selItem.resultado || 0).toLocaleString('en-US')}</span>
+          </div>
+          ${selItem.monthKey ? `
+            <button type="button" class="btn btn-sm btn-outline" style="padding: 4px 10px; font-size: 11.5px;" onclick="FinanzasModule.setMonth('${selItem.monthKey}')">
+              Ver corte de ${selItem.mes}
+            </button>
+          ` : ''}
+        </div>
+      ` : ''}
     `;
+  },
+
+  setMonth(monthKey) {
+    this.selectedMonth = monthKey;
+    const container = document.getElementById('view-finanzas');
+    if (container) this.render(container);
+  },
+
+  selectChartMonth(index) {
+    this.selectedChartIndex = index;
+    const container = document.getElementById('view-finanzas');
+    if (container) this.render(container);
   },
 
   setTab(tab) {
@@ -293,7 +392,11 @@ const FinanzasModule = {
               </div>
               <div class="form-group">
                 <label class="form-label">Fecha:</label>
-                <input type="date" id="editTxFecha" class="form-input" value="${tx.fecha || (window.DateUtil ? window.DateUtil.getLocalDateString() : '')}">
+                <input type="date" id="editTxFecha" class="form-input" value="${(() => {
+                  const p = window.DateUtil && window.DateUtil.parseDate ? window.DateUtil.parseDate(tx.fecha) : null;
+                  if (p) return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+                  return window.DateUtil ? window.DateUtil.getISODate() : '';
+                })()}">
               </div>
             </div>
           </div>

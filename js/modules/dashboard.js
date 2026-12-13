@@ -3,9 +3,10 @@
 
 const DashboardModule = {
   // Filtros activos para el gráfico interactivo
-  activeMonth: 'actual',     // 'actual' | 'todos'
+  activeMonth: 'actual',     // 'actual' | 'anterior' | 'todos'
   activeService: 'todos',    // 'todos' | 'Mantenimiento' | 'Reparación' | 'Instalación'
   activeEquipment: 'todos',  // 'todos' | 'Aire Acondicionado' | 'Nevera' | 'Lavadora'
+  selectedBarIndex: null,
 
   render(container) {
     if (!container) return;
@@ -28,7 +29,7 @@ const DashboardModule = {
       };
 
       const servicios = Array.isArray(state.servicios) ? state.servicios : [];
-      const proximos = servicios.slice(0, 5);
+      const proximos = servicios.filter(s => s.estado !== 'Completado' && s.estado !== 'Cancelado').slice(0, 5);
 
       // Obtener estadísticas filtradas según la selección del usuario
       const stats = (window.store && window.store.getFilteredDashboardStats)
@@ -151,7 +152,7 @@ const DashboardModule = {
               <span>Ingresos</span>
             </div>
             <div class="finance-card-amount">RD$ ${Number(ind.ingresosMes || 0).toLocaleString('en-US')}</div>
-            <div class="finance-card-sub text-danger">${ind.ingresosVariacion ?? 0}% vs. mes anterior</div>
+            <div class="finance-card-sub ${(ind.ingresosVariacion ?? 0) >= 0 ? 'text-success' : 'text-danger'}">${(ind.ingresosVariacion ?? 0) > 0 ? '+' : ''}${ind.ingresosVariacion ?? 0}% vs. mes anterior</div>
           </div>
 
           <div class="finance-card">
@@ -160,7 +161,7 @@ const DashboardModule = {
               <span>Egresos</span>
             </div>
             <div class="finance-card-amount">RD$ ${Number(ind.egresosMes || 0).toLocaleString('en-US')}</div>
-            <div class="finance-card-sub text-danger">+${ind.egresosVariacion ?? 0}% vs. mes anterior</div>
+            <div class="finance-card-sub ${(ind.egresosVariacion ?? 0) <= 0 ? 'text-success' : 'text-danger'}">${(ind.egresosVariacion ?? 0) > 0 ? '+' : ''}${ind.egresosVariacion ?? 0}% vs. mes anterior</div>
           </div>
 
           <div class="finance-card" style="border-left: 3px solid #00AEEF;">
@@ -169,7 +170,7 @@ const DashboardModule = {
               <span>Resultado neto</span>
             </div>
             <div class="finance-card-amount highlight">RD$ ${Number(ind.resultadoNeto || 0).toLocaleString('en-US')}</div>
-            <div class="finance-card-sub text-success">+${ind.resultadoVariacion ?? 0}% vs. mes anterior</div>
+            <div class="finance-card-sub ${(ind.resultadoVariacion ?? 0) >= 0 ? 'text-success' : 'text-danger'}">${(ind.resultadoVariacion ?? 0) > 0 ? '+' : ''}${ind.resultadoVariacion ?? 0}% vs. mes anterior</div>
           </div>
         </div>
 
@@ -195,6 +196,7 @@ const DashboardModule = {
                 <label style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Mes:</label>
                 <select class="form-select" style="padding: 6px 12px; font-size: 12px; font-weight: 600;" onchange="DashboardModule.setMonth(this.value)">
                   <option value="actual" ${this.activeMonth === 'actual' || this.activeMonth === 'Oct' ? 'selected' : ''}>Mes Actual (${window.DateUtil ? window.DateUtil.getCurrentMonthYearText() : 'Mes en curso'})</option>
+                  <option value="anterior" ${this.activeMonth === 'anterior' ? 'selected' : ''}>Mes Anterior</option>
                   <option value="todos" ${this.activeMonth === 'todos' ? 'selected' : ''}>Todo el Periodo</option>
                 </select>
               </div>
@@ -362,11 +364,16 @@ const DashboardModule = {
     const items = stats.series;
     
     // Calcular escala máxima de servicios y de ingresos
-    const maxServicios = Math.max(...items.map(i => i.servicios || 0), 5);
-    const maxIngresos = Math.max(...items.map(i => i.ingresos || 0), 10000);
+    const maxServicios = Math.max(...items.map(i => i.servicios || 0), 4);
+    const maxIngresos = Math.max(...items.map(i => i.ingresos || 0), 5000);
 
-    const groupWidth = chartWidth / (items.length || 1);
+    const groupWidth = (chartWidth - 60) / (items.length || 1);
     const barWidth = 26;
+
+    const selIdx = (this.selectedBarIndex !== null && items[this.selectedBarIndex])
+      ? this.selectedBarIndex
+      : null;
+    const selBar = selIdx !== null ? items[selIdx] : null;
 
     return `
       <svg viewBox="0 0 ${chartWidth} ${chartHeight + 40}" style="width: 100%; max-width: 700px; height: auto; display: block; margin: 0 auto; font-family: inherit;">
@@ -385,17 +392,19 @@ const DashboardModule = {
         <!-- Barras por cada periodo -->
         ${items.map((item, index) => {
           const centerX = 50 + (index * groupWidth) + (groupWidth / 2) - 30;
+          const isSelected = selIdx === index;
 
           // Altura calculada según el total de servicios
-          const barHeightSrv = Math.max(10, ((item.servicios || 0) / maxServicios) * 160);
+          const barHeightSrv = (item.servicios || 0) > 0 ? Math.max(10, ((item.servicios || 0) / maxServicios) * 160) : 2;
           const yPosSrv = 195 - barHeightSrv;
 
           // Altura calculada de ingresos (barra secundaria)
-          const barHeightIng = Math.max(8, ((item.ingresos || 0) / maxIngresos) * 160);
+          const barHeightIng = (item.ingresos || 0) > 0 ? Math.max(8, ((item.ingresos || 0) / maxIngresos) * 160) : 2;
           const yPosIng = 195 - barHeightIng;
 
           return `
-            <g class="chart-group">
+            <g class="chart-group" style="cursor: pointer;" onclick="DashboardModule.selectBar(${index})">
+              ${isSelected ? `<rect x="${centerX - 8}" y="12" width="${(barWidth * 2) + 22}" height="190" rx="8" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1.5" />` : ''}
               <!-- Barra 1: Servicios (Turquesa / Celeste PUJOLS) -->
               <rect
                 x="${centerX}"
@@ -425,11 +434,11 @@ const DashboardModule = {
                 <title>${item.label}: Facturación RD$ ${Number(item.ingresos || 0).toLocaleString('en-US')}</title>
               </rect>
               <text x="${centerX + barWidth + 6 + (barWidth / 2)}" y="${yPosIng - 5}" font-size="10" font-weight="700" fill="#0A2540" text-anchor="middle">
-                RD$${Math.round((item.ingresos || 0) / 1000)}k
+                ${(item.ingresos || 0) >= 1000 ? `RD$${Math.round((item.ingresos || 0) / 1000)}k` : `RD$${item.ingresos || 0}`}
               </text>
 
               <!-- Etiqueta del Periodo -->
-              <text x="${centerX + barWidth + 3}" y="218" font-size="12" font-weight="700" fill="#0A2540" text-anchor="middle">
+              <text x="${centerX + barWidth + 3}" y="218" font-size="12" font-weight="700" fill="${isSelected ? '#0284C7' : '#0A2540'}" text-anchor="middle">
                 ${item.label}
               </text>
             </g>
@@ -445,11 +454,23 @@ const DashboardModule = {
         </defs>
       </svg>
 
+      <!-- Detalle interactivo al tocar/pulsar cualquier barra -->
+      ${selBar ? `
+        <div style="margin-top: 10px; background: #F0F9FF; border: 1px solid #BAE6FD; border-radius: var(--radius-md); padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px;">
+          <span><strong style="color: var(--color-primary);">📌 ${selBar.label}:</strong> <strong>${selBar.servicios || 0}</strong> servicio(s) &nbsp;•&nbsp; Facturación: <strong style="color: #0284C7;">RD$ ${Number(selBar.ingresos || 0).toLocaleString('en-US')}</strong></span>
+          <button type="button" class="btn btn-sm btn-outline" style="padding: 2px 8px; font-size: 11px;" onclick="DashboardModule.selectBar(null)">Cerrar</button>
+        </div>
+      ` : `
+        <div style="text-align: center; font-size: 11.5px; color: var(--text-muted); margin-top: 6px;">
+          Toca o haz clic en cualquier barra para ver el detalle exacto
+        </div>
+      `}
+
       <!-- Leyenda de colores del gráfico -->
       <div style="display: flex; justify-content: center; gap: 24px; margin-top: 10px; font-size: 12px; font-weight: 600;">
         <span style="display: flex; align-items: center; gap: 6px;">
           <span style="width: 14px; height: 14px; background: #00AEEF; border-radius: 3px;"></span>
-          Cantidad de Servicios Realizados
+          Cantidad de Servicios
         </span>
         <span style="display: flex; align-items: center; gap: 6px;">
           <span style="width: 14px; height: 14px; background: #0A2540; border-radius: 3px;"></span>
@@ -459,18 +480,26 @@ const DashboardModule = {
     `;
   },
 
+  selectBar(index) {
+    this.selectedBarIndex = (this.selectedBarIndex === index) ? null : index;
+    this.refresh();
+  },
+
   setMonth(month) {
     this.activeMonth = month;
+    this.selectedBarIndex = null;
     this.refresh();
   },
 
   setService(service) {
     this.activeService = service;
+    this.selectedBarIndex = null;
     this.refresh();
   },
 
   setEquipment(equipment) {
     this.activeEquipment = equipment;
+    this.selectedBarIndex = null;
     this.refresh();
   },
 
