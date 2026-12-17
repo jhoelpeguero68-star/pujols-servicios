@@ -431,7 +431,172 @@ const FacturacionModule = {
     document.body.style.overflow = '';
   },
 
-  printInvoice() {
+  // Genera un archivo PDF 1.4 valido sin dependencias externas (ideal para iOS PWA / Imprimir / Guardar en Archivos)
+  buildInvoicePdfBlob(factura, empresa, datosCli) {
+    const toWinAnsi = (str) => {
+      const s = String(str || '')
+        .replace(/[\u2013\u2014]/g, '-')
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/[\u201C\u201D]/g, '"')
+        .replace(/\u2022/g, '*');
+      let out = '';
+      for (let i = 0; i < s.length; i++) {
+        const code = s.charCodeAt(i);
+        if (code === 0x28 || code === 0x29 || code === 0x5C) {
+          out += '\\' + s[i];
+        } else if (code >= 0x20 && code <= 0xFF) {
+          out += s[i];
+        } else {
+          out += ' ';
+        }
+      }
+      return out;
+    };
+
+    const cmds = [];
+    const textAt = (font, size, x, y, txt, rgb = '0.04 0.15 0.25') => {
+      cmds.push(`${rgb} rg BT /${font} ${size} Tf ${x} ${y} Td (${toWinAnsi(txt)}) Tj ET`);
+    };
+
+    // Cabecera azul marino
+    cmds.push('0.039 0.145 0.251 rg 40 700 532 72 re f');
+    textAt('F2', 20, 56, 742, empresa.nombre || 'PUJOLS Servicios', '1 1 1');
+    textAt('F1', 10, 56, 724, `${empresa.subtitulo || 'AIRE Y REFRIGERACIÓN'} - Servicio confiable, equipos en buenas manos`, '0.75 0.90 1');
+    textAt('F2', 18, 430, 742, 'FACTURA', '1 1 1');
+    textAt('F2', 12, 430, 724, `No. ${factura.numero || ''}`, '0 0.68 0.94');
+
+    // Fecha y Estado
+    textAt('F1', 10, 56, 680, `Fecha: ${factura.fecha || ''}`, '0.28 0.33 0.41');
+    const estadoTxt = factura.estado === 'Pagada' ? 'Estado: PAGADA' : 'Estado: PENDIENTE';
+    textAt('F2', 10, 430, 680, estadoTxt, factura.estado === 'Pagada' ? '0.02 0.37 0.27' : '0.57 0.25 0.05');
+
+    // Línea divisoria
+    cmds.push('0.88 0.91 0.94 RG 1 w 40 668 m 572 668 l S');
+
+    // Bloque Emisor y Cliente
+    textAt('F2', 9, 56, 648, 'EMISOR:', '0.39 0.45 0.55');
+    textAt('F2', 11, 56, 633, empresa.nombre || 'PUJOLS Servicios');
+    textAt('F1', 9.5, 56, 619, `RNC: ${empresa.rnc || '1-32-45678-9'}`, '0.28 0.33 0.41');
+    textAt('F1', 9.5, 56, 606, `Tel / WhatsApp: ${empresa.telefono || '829-725-4450'}`, '0.28 0.33 0.41');
+    textAt('F1', 9.5, 56, 593, 'Técnico: George Pujols', '0.28 0.33 0.41');
+    textAt('F1', 9, 56, 580, (empresa.direccion || 'Santo Domingo, Rep. Dominicana').slice(0, 52), '0.28 0.33 0.41');
+
+    textAt('F2', 9, 320, 648, 'FACTURADO A:', '0.39 0.45 0.55');
+    textAt('F2', 11, 320, 633, (factura.clienteNombre || 'Cliente').slice(0, 36));
+    textAt('F1', 9.5, 320, 619, `Tel: ${datosCli.telefono || 'N/A'}`, '0.28 0.33 0.41');
+    textAt('F1', 9, 320, 606, `Dir: ${(datosCli.direccion || 'Santo Domingo, RD').slice(0, 40)}`, '0.28 0.33 0.41');
+
+    // Encabezado de tabla
+    cmds.push('0.039 0.145 0.251 rg 40 536 532 24 re f');
+    textAt('F2', 9.5, 52, 544, 'DESCRIPCIÓN', '1 1 1');
+    textAt('F2', 9.5, 355, 544, 'CANT.', '1 1 1');
+    textAt('F2', 9.5, 415, 544, 'PRECIO', '1 1 1');
+    textAt('F2', 9.5, 500, 544, 'TOTAL', '1 1 1');
+
+    // Filas de ítems
+    const items = (factura.items && factura.items.length > 0)
+      ? factura.items
+      : [{ descripcion: 'Servicio técnico PUJOLS Servicios', cantidad: 1, precioUnitario: factura.total || 0, total: factura.total || 0 }];
+
+    let y = 514;
+    items.slice(0, 12).forEach((item) => {
+      const desc = String(item.descripcion || 'Servicio técnico').slice(0, 48);
+      const cant = String(item.cantidad || 1);
+      const pUnit = `RD$ ${Number(item.precioUnitario || 0).toLocaleString('en-US')}`;
+      const tot = `RD$ ${Number(item.total || 0).toLocaleString('en-US')}`;
+      textAt('F1', 10, 52, y, desc);
+      textAt('F1', 10, 365, y, cant);
+      textAt('F1', 10, 415, y, pUnit);
+      textAt('F2', 10, 500, y, tot);
+      cmds.push(`0.89 0.91 0.94 RG 0.5 w 40 ${y - 8} m 572 ${y - 8} l S`);
+      y -= 26;
+    });
+
+    // Totales
+    y -= 10;
+    textAt('F1', 10, 390, y, `Subtotal: RD$ ${Number(factura.subtotal || factura.total || 0).toLocaleString('en-US')}`, '0.28 0.33 0.41');
+    y -= 16;
+    textAt('F1', 10, 390, y, `Descuento: RD$ ${Number(factura.descuento || 0).toLocaleString('en-US')}`, '0.28 0.33 0.41');
+    y -= 22;
+    cmds.push(`0.94 0.97 1 rg 370 ${y - 8} 202 24 re f`);
+    textAt('F2', 13, 382, y, `TOTAL: RD$ ${Number(factura.total || 0).toLocaleString('en-US')}`, '0.039 0.145 0.251');
+
+    // Pie de página
+    cmds.push('0.88 0.91 0.94 RG 1 w 40 110 m 572 110 l S');
+    textAt('F2', 10, 56, 90, 'Gracias por confiar en PUJOLS Servicios.');
+    textAt('F1', 9, 56, 74, 'Tel / WhatsApp: 829-725-4450  |  Instagram: @pujols_servicios  |  Técnico: George Pujols', '0.28 0.33 0.41');
+
+    const streamStr = cmds.join('\n');
+    const objects = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n',
+      '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
+      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
+      `6 0 obj\n<< /Length ${streamStr.length} >>\nstream\n${streamStr}\nendstream\nendobj\n`
+    ];
+
+    let pdfStr = '%PDF-1.4\n';
+    const offsets = [0];
+    objects.forEach(obj => {
+      offsets.push(pdfStr.length);
+      pdfStr += obj;
+    });
+    const xrefPos = pdfStr.length;
+    pdfStr += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objects.length; i++) {
+      pdfStr += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    pdfStr += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+
+    const bytes = new Uint8Array(pdfStr.length);
+    for (let i = 0; i < pdfStr.length; i++) {
+      bytes[i] = pdfStr.charCodeAt(i) & 0xFF;
+    }
+    return new Blob([bytes], { type: 'application/pdf' });
+  },
+
+  async printInvoice() {
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isStandalone = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+
+    if (isIOS && isStandalone && this.currentPreviewNumero) {
+      try {
+        const facturas = (window.store && window.store.getFacturas) ? (window.store.getFacturas() || []) : [];
+        const factura = facturas.find(f => f && f.numero === this.currentPreviewNumero);
+        if (factura) {
+          const empresa = (window.store && window.store.getEmpresa) ? window.store.getEmpresa() : { nombre: 'PUJOLS Servicios' };
+          const datosCli = this.resolveClienteFactura(factura);
+          const pdfBlob = this.buildInvoicePdfBlob(factura, empresa, datosCli);
+          const fileName = `Factura-${factura.numero}.pdf`;
+          const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+
+          if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+            await navigator.share({
+              title: `Factura ${factura.numero} - PUJOLS Servicios`,
+              text: `Comprobante de servicio para ${factura.clienteNombre || 'Cliente'}`,
+              files: [pdfFile]
+            });
+            return;
+          }
+
+          // Fallback: descargar el PDF directamente si Web Share con archivos no está disponible
+          const url = URL.createObjectURL(pdfBlob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return; // Usuario canceló la hoja de compartir
+        console.warn('Aviso al generar PDF en iOS PWA, intentando window.print():', err);
+      }
+    }
+
     window.print();
   },
 
