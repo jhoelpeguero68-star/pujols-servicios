@@ -577,7 +577,11 @@ const RecordatoriosModule = {
         const textVal = document.getElementById('textoMensajeWA').value;
         const phone = eq.clienteTelefono || '829-725-4450';
         const waUrl = window.PhoneUtil ? window.PhoneUtil.buildWhatsAppUrl(phone, textVal) : `https://wa.me/18297254450?text=${encodeURIComponent(textVal)}`;
-        window.open(waUrl, '_blank');
+        if (window.PhoneUtil && window.PhoneUtil.openWhatsAppUrl) {
+      window.PhoneUtil.openWhatsAppUrl(waUrl);
+    } else {
+      window.open(waUrl, '_blank');
+    }
         RecordatoriosModule.cerrarMensaje();
       };
     }
@@ -598,13 +602,21 @@ const RecordatoriosModule = {
     const phone = item.telefono || '829-725-4450';
     const msg = item.mensaje || `Hola ${item.cliente || ''}, le saludamos de PUJOLS Servicios. Le recordamos su próximo mantenimiento preventivo programado.`;
     const waUrl = window.PhoneUtil ? window.PhoneUtil.buildWhatsAppUrl(phone, msg) : `https://wa.me/18297254450?text=${encodeURIComponent(msg)}`;
-    window.open(waUrl, '_blank');
+    if (window.PhoneUtil && window.PhoneUtil.openWhatsAppUrl) {
+      window.PhoneUtil.openWhatsAppUrl(waUrl);
+    } else {
+      window.open(waUrl, '_blank');
+    }
   },
 
   enviarDirecto(cliente, telefono, mensaje) {
     const phone = telefono || '829-725-4450';
     const waUrl = window.PhoneUtil ? window.PhoneUtil.buildWhatsAppUrl(phone, mensaje) : `https://wa.me/18297254450?text=${encodeURIComponent(mensaje)}`;
-    window.open(waUrl, '_blank');
+    if (window.PhoneUtil && window.PhoneUtil.openWhatsAppUrl) {
+      window.PhoneUtil.openWhatsAppUrl(waUrl);
+    } else {
+      window.open(waUrl, '_blank');
+    }
   }
 };
 

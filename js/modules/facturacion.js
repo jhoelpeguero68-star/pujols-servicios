@@ -504,7 +504,11 @@ const FacturacionModule = {
       waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
     }
 
-    window.open(waUrl, '_blank');
+    if (window.PhoneUtil && window.PhoneUtil.openWhatsAppUrl) {
+      window.PhoneUtil.openWhatsAppUrl(waUrl);
+    } else {
+      window.open(waUrl, '_blank');
+    }
   },
 
   confirmDelete(numero) {

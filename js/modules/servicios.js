@@ -334,7 +334,11 @@ const ServiciosModule = {
       : 'Estimado/a Sr./Sra.';
     const msg = `${tratamiento} ${srv.clienteNombre}, reciba un cordial saludo de PUJOLS Servicios.\n\nLe confirmamos su cita de servicio técnico programada:\n📅 Fecha: ${srv.fechaFormato}\n⏰ Hora: ${srv.hora}\n🔧 Trabajo: ${srv.titulo} (${srv.equipoNombre})\n👨‍🔧 Técnico: ${srv.tecnico}\n\nPor favor indíquenos si este horario le resulta conveniente. ¡Gracias por confiar en PUJOLS Servicios!`;
     const waUrl = window.PhoneUtil ? window.PhoneUtil.buildWhatsAppUrl(phone, msg) : `https://wa.me/18297254450?text=${encodeURIComponent(msg)}`;
-    window.open(waUrl, '_blank');
+    if (window.PhoneUtil && window.PhoneUtil.openWhatsAppUrl) {
+      window.PhoneUtil.openWhatsAppUrl(waUrl);
+    } else {
+      window.open(waUrl, '_blank');
+    }
   },
 
   openEditModal(servicioId) {

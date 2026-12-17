@@ -260,6 +260,23 @@ const PhoneUtil = {
     return mensaje ? `${base}?text=${encodeURIComponent(mensaje)}` : base;
   },
 
+  // Abre WhatsApp de forma compatible con iOS PWA (standalone), Android y Escritorio
+  openWhatsAppUrl(waUrl) {
+    if (!waUrl) return;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isStandalone = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+
+    if (isIOS || isStandalone) {
+      window.location.href = waUrl;
+      return;
+    }
+
+    const win = window.open(waUrl, '_blank', 'noopener');
+    if (!win || win.closed || typeof win.closed === 'undefined') {
+      window.location.href = waUrl;
+    }
+  },
+
   // Formateador en tiempo real para inputs tel (809-XXX-XXXX)
   formatInput(inputEl) {
     if (!inputEl) return;
