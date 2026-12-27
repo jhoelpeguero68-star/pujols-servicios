@@ -499,17 +499,33 @@ const FacturacionModule = {
       : [{ descripcion: 'Servicio técnico PUJOLS Servicios', cantidad: 1, precioUnitario: factura.total || 0, total: factura.total || 0 }];
 
     let y = 514;
+    const wrapDesc = (txt, maxC = 48) => {
+      const words = String(txt || '').trim().split(/\s+/).filter(Boolean);
+      const lines = [];
+      let cur = '';
+      words.forEach(w => {
+        if (!cur) cur = w;
+        else if ((cur.length + 1 + w.length) <= maxC) cur += ' ' + w;
+        else { lines.push(cur); cur = w; }
+      });
+      if (cur) lines.push(cur);
+      return lines.length ? lines : ['Servicio técnico'];
+    };
+
     items.slice(0, 12).forEach((item) => {
-      const desc = String(item.descripcion || 'Servicio técnico').slice(0, 48);
+      const descLines = wrapDesc(item.descripcion || 'Servicio técnico', 48);
       const cant = String(item.cantidad || 1);
       const pUnit = `RD$ ${Number(item.precioUnitario || 0).toLocaleString('en-US')}`;
       const tot = `RD$ ${Number(item.total || 0).toLocaleString('en-US')}`;
-      textAt('F1', 10, 52, y, desc);
       textAt('F1', 10, 365, y, cant);
       textAt('F1', 10, 415, y, pUnit);
       textAt('F2', 10, 500, y, tot);
-      cmds.push(`0.89 0.91 0.94 RG 0.5 w 40 ${y - 8} m 572 ${y - 8} l S`);
-      y -= 26;
+      descLines.forEach(dl => {
+        textAt('F1', 10, 52, y, dl);
+        y -= 13;
+      });
+      cmds.push(`0.89 0.91 0.94 RG 0.5 w 40 ${y - 2} m 572 ${y - 2} l S`);
+      y -= 14;
     });
 
     // Totales

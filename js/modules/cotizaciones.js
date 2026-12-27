@@ -993,12 +993,54 @@ const CotizacionesModule = {
       return out;
     };
 
-    const cmds = [];
-    const textAt = (font, size, x, y, txt, rgb = '0.04 0.15 0.25') => {
-      cmds.push(`${rgb} rg BT /${font} ${size} Tf ${x} ${y} Td (${toWinAnsi(txt)}) Tj ET`);
+    const wrapText = (text, maxChars) => {
+      const paragraphs = String(text || '').replace(/\r/g, '').split('\n');
+      const lines = [];
+      paragraphs.forEach(p => {
+        const words = p.trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) return;
+        let current = '';
+        words.forEach(w => {
+          if (w.length > maxChars) {
+            if (current) { lines.push(current); current = ''; }
+            for (let i = 0; i < w.length; i += maxChars) {
+              lines.push(w.slice(i, i + maxChars));
+            }
+          } else if (!current) {
+            current = w;
+          } else if ((current.length + 1 + w.length) <= maxChars) {
+            current += ' ' + w;
+          } else {
+            lines.push(current);
+            current = w;
+          }
+        });
+        if (current) lines.push(current);
+      });
+      return lines;
     };
 
-    cmds.push('0.039 0.145 0.251 rg 40 700 532 72 re f');
+    const pages = [[]];
+    let curPage = pages[0];
+    const addCmd = (c) => curPage.push(c);
+    const textAt = (font, size, x, yPos, txt, rgb = '0.04 0.15 0.25') => {
+      addCmd(`${rgb} rg BT /${font} ${size} Tf ${x} ${yPos} Td (${toWinAnsi(txt)}) Tj ET`);
+    };
+    const drawFooter = () => {
+      addCmd('0.88 0.91 0.94 RG 1 w 40 64 m 572 64 l S');
+      textAt('F1', 9, 56, 46, 'Tel / WhatsApp: 829-725-4450  |  Instagram: @pujols_servicios  |  Técnico: George Pujols', '0.28 0.33 0.41');
+    };
+    const newPage = () => {
+      drawFooter();
+      curPage = [];
+      pages.push(curPage);
+      textAt('F2', 11, 56, 754, `${empresa.nombre || 'PUJOLS Servicios'} - Cotización No. ${cot.numero || ''} (Continuación)`, '0.04 0.15 0.25');
+      addCmd('0.88 0.91 0.94 RG 1 w 40 744 m 572 744 l S');
+      return 722;
+    };
+
+    // Cabecera página 1
+    addCmd('0.039 0.145 0.251 rg 40 700 532 72 re f');
     textAt('F2', 20, 56, 742, empresa.nombre || 'PUJOLS Servicios', '1 1 1');
     textAt('F1', 10, 56, 724, `${empresa.subtitulo || 'AIRE Y REFRIGERACIÓN'} - Servicio confiable, equipos en buenas manos`, '0.75 0.90 1');
     textAt('F2', 16, 415, 742, 'COTIZACIÓN', '1 1 1');
@@ -1006,7 +1048,7 @@ const CotizacionesModule = {
 
     textAt('F1', 10, 56, 680, `Fecha: ${cot.fecha || ''}  (Válida por ${cot.validezDias || 15} días)`, '0.28 0.33 0.41');
     textAt('F2', 10, 415, 680, `Estado: ${cot.estado || 'Pendiente'}`, '0.01 0.41 0.63');
-    cmds.push('0.88 0.91 0.94 RG 1 w 40 668 m 572 668 l S');
+    addCmd('0.88 0.91 0.94 RG 1 w 40 668 m 572 668 l S');
 
     textAt('F2', 9, 56, 648, 'EMISOR:', '0.39 0.45 0.55');
     textAt('F2', 11, 56, 633, empresa.nombre || 'PUJOLS Servicios');
@@ -1014,51 +1056,101 @@ const CotizacionesModule = {
     textAt('F1', 9.5, 56, 606, 'Técnico: George Pujols', '0.28 0.33 0.41');
 
     textAt('F2', 9, 320, 648, 'COTIZADO A:', '0.39 0.45 0.55');
-    textAt('F2', 11, 320, 633, (cot.clienteNombre || 'Cliente').slice(0, 36));
+    textAt('F2', 11, 320, 633, (cot.clienteNombre || 'Cliente').slice(0, 40));
     textAt('F1', 9.5, 320, 619, `Tel: ${datosCli.telefono || 'N/A'}`, '0.28 0.33 0.41');
-    textAt('F1', 9, 320, 606, `Dir: ${(datosCli.direccion || 'Santo Domingo, RD').slice(0, 40)}`, '0.28 0.33 0.41');
-
-    cmds.push('0.039 0.145 0.251 rg 40 560 532 24 re f');
-    textAt('F2', 9.5, 52, 568, 'SERVICIO / NOTAS', '1 1 1');
-    textAt('F2', 9.5, 355, 568, 'CANT.', '1 1 1');
-    textAt('F2', 9.5, 415, 568, 'PRECIO', '1 1 1');
-    textAt('F2', 9.5, 500, 568, 'TOTAL', '1 1 1');
-
-    let y = 538;
-    (cot.items || []).slice(0, 9).forEach(item => {
-      const desc = String(item.nombre || 'Servicio').slice(0, 48);
-      textAt('F2', 10, 52, y, desc);
-      textAt('F1', 10, 365, y, String(item.cantidad || 1));
-      textAt('F1', 10, 415, y, `RD$ ${Number(item.precioUnitario || 0).toLocaleString('en-US')}`);
-      textAt('F2', 10, 500, y, `RD$ ${Number(item.total || 0).toLocaleString('en-US')}`);
-      if (item.nota) {
-        y -= 13;
-        textAt('F1', 8.5, 56, y, `Nota: ${String(item.nota).slice(0, 68)}`, '0.28 0.33 0.41');
-      }
-      cmds.push(`0.89 0.91 0.94 RG 0.5 w 40 ${y - 7} m 572 ${y - 7} l S`);
-      y -= 22;
+    const dirLines = wrapText(`Dir: ${datosCli.direccion || 'Santo Domingo, RD'}`, 44);
+    let dirY = 606;
+    dirLines.forEach(dl => {
+      textAt('F1', 9, 320, dirY, dl, '0.28 0.33 0.41');
+      dirY -= 11;
     });
 
-    y -= 8;
+    let y = Math.min(560, dirY - 8);
+    addCmd(`0.039 0.145 0.251 rg 40 ${y} 532 24 re f`);
+    textAt('F2', 9.5, 52, y + 8, 'SERVICIO / NOTAS', '1 1 1');
+    textAt('F2', 9.5, 355, y + 8, 'CANT.', '1 1 1');
+    textAt('F2', 9.5, 415, y + 8, 'PRECIO', '1 1 1');
+    textAt('F2', 9.5, 500, y + 8, 'TOTAL', '1 1 1');
+    y -= 20;
+
+    // Todos los ítems con ajuste automático de líneas completo (sin cortar notas ni nombres)
+    (cot.items || []).forEach(item => {
+      const nameLines = wrapText(item.nombre || 'Servicio', 48);
+      const noteLines = item.nota ? wrapText(`Nota: ${item.nota}`, 74) : [];
+      const neededHeight = (nameLines.length * 13) + (noteLines.length * 11) + 16;
+      if (y - neededHeight < 95) {
+        y = newPage();
+      }
+
+      const startY = y;
+      textAt('F1', 10, 365, startY, String(item.cantidad || 1));
+      textAt('F1', 10, 415, startY, `RD$ ${Number(item.precioUnitario || 0).toLocaleString('en-US')}`);
+      textAt('F2', 10, 500, startY, `RD$ ${Number(item.total || 0).toLocaleString('en-US')}`);
+
+      nameLines.forEach(nl => {
+        textAt('F2', 10, 52, y, nl);
+        y -= 13;
+      });
+      noteLines.forEach(tl => {
+        textAt('F1', 8.5, 56, y, tl, '0.28 0.33 0.41');
+        y -= 11;
+      });
+
+      addCmd(`0.89 0.91 0.94 RG 0.5 w 40 ${y - 2} m 572 ${y - 2} l S`);
+      y -= 14;
+    });
+
+    // Notas generales completas si existen
+    if (cot.notasGenerales && String(cot.notasGenerales).trim()) {
+      const genLines = wrapText(`Condiciones / Notas generales: ${cot.notasGenerales}`, 88);
+      if (y - (genLines.length * 12) - 20 < 95) {
+        y = newPage();
+      }
+      y -= 4;
+      genLines.forEach(gl => {
+        textAt('F1', 9, 52, y, gl, '0.45 0.25 0.05');
+        y -= 12;
+      });
+      y -= 6;
+    }
+
+    if (y - 75 < 95) {
+      y = newPage();
+    }
+
+    y -= 6;
     textAt('F1', 10, 385, y, `Subtotal: RD$ ${Number(cot.subtotal || 0).toLocaleString('en-US')}`, '0.28 0.33 0.41');
     y -= 15;
     textAt('F1', 10, 385, y, `Descuento: RD$ ${Number(cot.descuento || 0).toLocaleString('en-US')}`, '0.28 0.33 0.41');
     y -= 22;
-    cmds.push(`0.94 0.97 1 rg 365 ${y - 8} 207 24 re f`);
+    addCmd(`0.94 0.97 1 rg 365 ${y - 8} 207 24 re f`);
     textAt('F2', 12.5, 375, y, `TOTAL: RD$ ${Number(cot.total || 0).toLocaleString('en-US')}`, '0.039 0.145 0.251');
 
-    cmds.push('0.88 0.91 0.94 RG 1 w 40 95 m 572 95 l S');
-    textAt('F1', 9, 56, 76, 'Tel / WhatsApp: 829-725-4450  |  Instagram: @pujols_servicios  |  Técnico: George Pujols', '0.28 0.33 0.41');
+    drawFooter();
 
-    const streamStr = cmds.join('\n');
-    const objects = [
-      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n',
-      '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
-      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
-      `6 0 obj\n<< /Length ${streamStr.length} >>\nstream\n${streamStr}\nendstream\nendobj\n`
-    ];
+    // Construir PDF multipágina válido
+    const objects = [];
+    const pageCount = pages.length;
+    const pagesObjNum = 2;
+    const f1ObjNum = 3;
+    const f2ObjNum = 4;
+
+    objects.push(`1 0 obj\n<< /Type /Catalog /Pages ${pagesObjNum} 0 R >>\nendobj\n`);
+    const kidRefs = [];
+    for (let i = 0; i < pageCount; i++) {
+      kidRefs.push(`${5 + i * 2} 0 R`);
+    }
+    objects.push(`${pagesObjNum} 0 obj\n<< /Type /Pages /Kids [${kidRefs.join(' ')}] /Count ${pageCount} >>\nendobj\n`);
+    objects.push(`${f1ObjNum} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`);
+    objects.push(`${f2ObjNum} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`);
+
+    pages.forEach((pCmds, idx) => {
+      const pageObjNum = 5 + idx * 2;
+      const contentObjNum = pageObjNum + 1;
+      const streamStr = pCmds.join('\n');
+      objects.push(`${pageObjNum} 0 obj\n<< /Type /Page /Parent ${pagesObjNum} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${f1ObjNum} 0 R /F2 ${f2ObjNum} 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`);
+      objects.push(`${contentObjNum} 0 obj\n<< /Length ${streamStr.length} >>\nstream\n${streamStr}\nendstream\nendobj\n`);
+    });
 
     let pdfStr = '%PDF-1.4\n';
     const offsets = [0];
