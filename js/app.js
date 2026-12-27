@@ -222,6 +222,7 @@ const App = {
       clientes: { title: 'Clientes y equipos', sub: 'Directorio y gestión de cuentas' },
       equipos: { title: 'Equipos Registrados', sub: 'Aires acondicionados, neveras y lavadoras' },
       servicios: { title: 'Servicios, agenda y órdenes', sub: 'Programación de técnicos y visitas' },
+      cotizaciones: { title: 'Cotizaciones', sub: 'Presupuestos, catálogo de servicios y envío por WhatsApp' },
       facturacion: { title: 'Facturas', sub: 'Historial y comprobantes de pago' },
       finanzas: { title: 'Finanzas', sub: 'Ingresos, egresos y rentabilidad' },
       recordatorios: { title: 'Recordatorios', sub: 'Mantenimientos preventivos y WhatsApp' },
@@ -248,6 +249,9 @@ const App = {
         break;
       case 'servicios':
         ServiciosModule.render(container);
+        break;
+      case 'cotizaciones':
+        CotizacionesModule.render(container);
         break;
       case 'facturacion':
         FacturacionModule.render(container);

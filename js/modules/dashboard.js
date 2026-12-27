@@ -78,12 +78,15 @@ const DashboardModule = {
             <h2 style="font-size: 22px; font-weight: 800; color: var(--color-primary); margin-bottom: 4px;">¡Buenos días!</h2>
             <p style="font-size: 13.5px; color: var(--text-muted);">Aquí tienes un resumen de tu negocio en tiempo real.</p>
           </div>
-          <div style="display: flex; gap: 10px; align-items: center;">
+          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <button class="btn btn-primary btn-sm" onclick="App.openModal('modalNuevaOrden')">
               <span class="icon">
                 <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
               </span>
               Nueva Orden
+            </button>
+            <button class="btn btn-outline btn-sm" style="border-color: #0284C7; color: #0284C7;" onclick="App.navigate('cotizaciones'); setTimeout(() => CotizacionesModule.openBuilderModal(), 80);">
+              📋 + Cotización
             </button>
             <button class="btn btn-outline btn-sm" onclick="App.openModal('modalNuevoCliente')">
               + Nuevo Cliente

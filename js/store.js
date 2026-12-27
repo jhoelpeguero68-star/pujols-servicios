@@ -983,6 +983,74 @@ const DEMO_DATA = {
   }
 };
 
+// Catálogo preliminar editable de servicios para Cotizaciones
+const DEFAULT_CATALOGO_COTIZACIONES = [
+  {
+    id: "CAT-001",
+    nombre: "Instalación básica de aire acondicionado",
+    categoria: "Instalación",
+    precio: 3500,
+    nota: "La instalación básica solo incluye instalación del compresor en un 1er piso e instalación de la consola. No incluye materiales adicionales ni trabajos eléctricos."
+  },
+  {
+    id: "CAT-002",
+    nombre: "Instalación de palometa (Cliente la aporta)",
+    categoria: "Instalación",
+    precio: 800,
+    nota: "El cliente aporta la palometa / soporte metálico. Incluye fijación, nivelación y montaje."
+  },
+  {
+    id: "CAT-003",
+    nombre: "Instalación de palometa (PUJOLS Servicios la aporta)",
+    categoria: "Instalación",
+    precio: 2200,
+    nota: "PUJOLS Servicios aporta la palometa / soporte reforzado, pernos de fijación e instalación completa."
+  },
+  {
+    id: "CAT-004",
+    nombre: "Mantenimiento de aire acondicionado",
+    categoria: "Mantenimiento",
+    precio: 2000,
+    nota: "Limpieza profunda de unidad evaporadora y condensadora, destape de drenaje y revisión de presiones y amperaje."
+  },
+  {
+    id: "CAT-005",
+    nombre: "Venta de aire acondicionado",
+    categoria: "Venta",
+    precio: 28000,
+    nota: "Especificar marca, modelo y capacidad BTU acordada. Consultar disponibilidad e incluye garantía del fabricante."
+  },
+  {
+    id: "CAT-006",
+    nombre: "Desmonte de aire acondicionado",
+    categoria: "Instalación",
+    precio: 1800,
+    nota: "Incluye recogida de gas refrigerante, desmonte de consola interior y unidad condensadora exterior."
+  },
+  {
+    id: "CAT-007",
+    nombre: "Chequeo / Diagnóstico de aire acondicionado",
+    categoria: "Reparación",
+    precio: 1000,
+    nota: "Inspección técnica completa para diagnosticar fallas eléctricas, de tarjeta o refrigeración. No incluye piezas ni gas."
+  },
+  {
+    id: "CAT-008",
+    nombre: "Reubicación de aire acondicionado",
+    categoria: "Instalación",
+    precio: 4500,
+    nota: "Incluye desmonte del equipo y nueva instalación básica en el punto indicado (1er piso). Tubería extra o palometa se cotiza aparte."
+  },
+  {
+    id: "CAT-009",
+    nombre: "Completar refrigerante (Gas)",
+    categoria: "Reparación",
+    precio: 2500,
+    nota: "Nivelación / recarga de gas refrigerante (R410A o R22). Sujeto a revisión previa de fugas en el sistema."
+  }
+];
+window.DEFAULT_CATALOGO_COTIZACIONES = DEFAULT_CATALOGO_COTIZACIONES;
+
 // Estado limpio oficial de producción (sin datos demo)
 const INITIAL_STATE = {
   empresa: {
@@ -1024,6 +1092,8 @@ const INITIAL_STATE = {
   equipos: [],
   servicios: [],
   facturas: [],
+  cotizaciones: [],
+  catalogoCotizacion: JSON.parse(JSON.stringify(DEFAULT_CATALOGO_COTIZACIONES)),
   finanzas: {
     ingresos: 0,
     egresos: 0,
@@ -1173,6 +1243,10 @@ class Store {
         if (!Array.isArray(parsed.equipos)) parsed.equipos = [];
         if (!Array.isArray(parsed.servicios)) parsed.servicios = [];
         if (!Array.isArray(parsed.facturas)) parsed.facturas = [];
+        if (!Array.isArray(parsed.cotizaciones)) parsed.cotizaciones = [];
+        if (!Array.isArray(parsed.catalogoCotizacion)) {
+          parsed.catalogoCotizacion = JSON.parse(JSON.stringify(DEFAULT_CATALOGO_COTIZACIONES));
+        }
         parsed.empresa = Object.assign({}, INITIAL_STATE.empresa, parsed.empresa || {});
         parsed.indicadores = Object.assign({}, INITIAL_STATE.indicadores, parsed.indicadores || {});
         parsed.finanzas = Object.assign({}, INITIAL_STATE.finanzas, parsed.finanzas || {});
@@ -1721,6 +1795,229 @@ class Store {
       if (window.GoogleSync.sincronizarTransacciones) window.GoogleSync.sincronizarTransacciones();
     }
     return true;
+  }
+
+  // --- CATÁLOGO DE SERVICIOS Y COTIZACIONES METHODS ---
+  getCatalogoCotizacion() {
+    if (!Array.isArray(this.state.catalogoCotizacion)) {
+      this.state.catalogoCotizacion = JSON.parse(JSON.stringify(DEFAULT_CATALOGO_COTIZACIONES));
+      this.saveState();
+    }
+    return this.state.catalogoCotizacion;
+  }
+
+  addCatalogoServicio(itemData) {
+    if (!Array.isArray(this.state.catalogoCotizacion)) {
+      this.state.catalogoCotizacion = [];
+    }
+    const newId = this.generateNextId(this.state.catalogoCotizacion, 'CAT-', 1, 3, 'id');
+    const newItem = {
+      id: newId,
+      nombre: (itemData.nombre || 'Servicio técnico').trim(),
+      categoria: itemData.categoria || 'General',
+      precio: Math.max(0, Number(itemData.precio) || 0),
+      nota: (itemData.nota || '').trim()
+    };
+    this.state.catalogoCotizacion.push(newItem);
+    this.saveState();
+    return newItem;
+  }
+
+  updateCatalogoServicio(id, updatedData) {
+    const cat = this.getCatalogoCotizacion();
+    const item = cat.find(c => c.id === id);
+    if (!item) return null;
+    if (updatedData.nombre !== undefined) item.nombre = String(updatedData.nombre).trim();
+    if (updatedData.categoria !== undefined) item.categoria = updatedData.categoria;
+    if (updatedData.precio !== undefined) item.precio = Math.max(0, Number(updatedData.precio) || 0);
+    if (updatedData.nota !== undefined) item.nota = String(updatedData.nota).trim();
+    this.saveState();
+    return item;
+  }
+
+  deleteCatalogoServicio(id) {
+    const cat = this.getCatalogoCotizacion();
+    const idx = cat.findIndex(c => c.id === id);
+    if (idx === -1) return false;
+    cat.splice(idx, 1);
+    this.saveState();
+    return true;
+  }
+
+  restaurarCatalogoCotizacionDefault() {
+    this.state.catalogoCotizacion = JSON.parse(JSON.stringify(DEFAULT_CATALOGO_COTIZACIONES));
+    this.saveState();
+    return this.state.catalogoCotizacion;
+  }
+
+  getCotizaciones() {
+    if (!Array.isArray(this.state.cotizaciones)) {
+      this.state.cotizaciones = [];
+    }
+    return this.state.cotizaciones;
+  }
+
+  addCotizacion(cotData) {
+    if (!Array.isArray(this.state.cotizaciones)) {
+      this.state.cotizaciones = [];
+    }
+    const newNumero = this.generateNextId(this.state.cotizaciones, 'COT-', 1, 6, 'numero');
+    const cliente = cotData.clienteId ? this.getClienteById(cotData.clienteId) : null;
+
+    const items = Array.isArray(cotData.items) ? cotData.items.map(it => {
+      const cant = Math.max(1, Number(it.cantidad) || 1);
+      const pUnit = Math.max(0, Number(it.precioUnitario) || 0);
+      return {
+        catalogoId: it.catalogoId || '',
+        nombre: (it.nombre || 'Servicio técnico').trim(),
+        categoria: it.categoria || 'General',
+        cantidad: cant,
+        precioUnitario: pUnit,
+        total: cant * pUnit,
+        nota: (it.nota || '').trim()
+      };
+    }) : [];
+
+    const subtotal = items.reduce((sum, i) => sum + (Number(i.total) || 0), 0);
+    const descuento = Math.max(0, Number(cotData.descuento) || 0);
+    const total = Math.max(0, subtotal - descuento);
+
+    const newCot = {
+      numero: newNumero,
+      clienteId: cotData.clienteId || (cliente ? cliente.id : ''),
+      clienteNombre: cliente ? cliente.nombre : (cotData.clienteNombre || 'Cliente General'),
+      clienteTelefono: cotData.clienteTelefono
+        ? PhoneUtil.normalizeLocal(cotData.clienteTelefono)
+        : (cliente ? (cliente.whatsapp || cliente.telefono || '') : ''),
+      clienteDireccion: cotData.clienteDireccion || (cliente ? cliente.direccion : 'Santo Domingo, RD'),
+      fecha: DateUtil.getLocalDateString(),
+      fechaISO: DateUtil.getISODate(),
+      validezDias: Math.max(1, Number(cotData.validezDias) || 15),
+      estado: cotData.estado || 'Pendiente',
+      items,
+      notasGenerales: (cotData.notasGenerales || '').trim(),
+      subtotal,
+      descuento,
+      total,
+      servicioId: null,
+      ordenId: null
+    };
+
+    this.state.cotizaciones.unshift(newCot);
+    this.saveState();
+    return newCot;
+  }
+
+  updateCotizacion(numero, updatedData) {
+    const list = this.getCotizaciones();
+    const cot = list.find(c => c.numero === numero);
+    if (!cot) return null;
+
+    const cliente = updatedData.clienteId ? this.getClienteById(updatedData.clienteId) : null;
+    if (updatedData.clienteId !== undefined) cot.clienteId = updatedData.clienteId;
+    if (cliente) {
+      cot.clienteNombre = cliente.nombre;
+      cot.clienteTelefono = updatedData.clienteTelefono
+        ? PhoneUtil.normalizeLocal(updatedData.clienteTelefono)
+        : (cliente.whatsapp || cliente.telefono || '');
+      cot.clienteDireccion = updatedData.clienteDireccion || cliente.direccion || cot.clienteDireccion;
+    } else {
+      if (updatedData.clienteNombre !== undefined) cot.clienteNombre = updatedData.clienteNombre;
+      if (updatedData.clienteTelefono !== undefined) cot.clienteTelefono = PhoneUtil.normalizeLocal(updatedData.clienteTelefono);
+      if (updatedData.clienteDireccion !== undefined) cot.clienteDireccion = updatedData.clienteDireccion;
+    }
+
+    if (Array.isArray(updatedData.items)) {
+      cot.items = updatedData.items.map(it => {
+        const cant = Math.max(1, Number(it.cantidad) || 1);
+        const pUnit = Math.max(0, Number(it.precioUnitario) || 0);
+        return {
+          catalogoId: it.catalogoId || '',
+          nombre: (it.nombre || 'Servicio técnico').trim(),
+          categoria: it.categoria || 'General',
+          cantidad: cant,
+          precioUnitario: pUnit,
+          total: cant * pUnit,
+          nota: (it.nota || '').trim()
+        };
+      });
+    }
+
+    if (updatedData.descuento !== undefined) cot.descuento = Math.max(0, Number(updatedData.descuento) || 0);
+    if (updatedData.validezDias !== undefined) cot.validezDias = Math.max(1, Number(updatedData.validezDias) || 15);
+    if (updatedData.notasGenerales !== undefined) cot.notasGenerales = String(updatedData.notasGenerales).trim();
+    if (updatedData.estado !== undefined) cot.estado = updatedData.estado;
+
+    cot.subtotal = (cot.items || []).reduce((sum, i) => sum + (Number(i.total) || 0), 0);
+    cot.total = Math.max(0, cot.subtotal - (Number(cot.descuento) || 0));
+
+    this.saveState();
+    return cot;
+  }
+
+  cambiarEstadoCotizacion(numero, nuevoEstado) {
+    const cot = this.getCotizaciones().find(c => c.numero === numero);
+    if (!cot) return false;
+    cot.estado = nuevoEstado;
+    this.saveState();
+    return true;
+  }
+
+  deleteCotizacion(numero) {
+    const list = this.getCotizaciones();
+    const idx = list.findIndex(c => c.numero === numero);
+    if (idx === -1) return false;
+    list.splice(idx, 1);
+    this.saveState();
+    return true;
+  }
+
+  convertirCotizacionAServicio(numero, extra = {}) {
+    const cot = this.getCotizaciones().find(c => c.numero === numero);
+    if (!cot) return null;
+
+    // Inferir tipo principal del servicio desde los ítems si no se especifica
+    const firstCat = (cot.items && cot.items[0] && cot.items[0].categoria) ? cot.items[0].categoria : 'Mantenimiento';
+    const tipoDefault = ['Mantenimiento', 'Reparación', 'Instalación'].includes(firstCat) ? firstCat : 'Instalación';
+    const tipo = extra.tipo || tipoDefault;
+
+    const resumenItems = (cot.items || []).map(i => {
+      const base = `${i.cantidad > 1 ? i.cantidad + 'x ' : ''}${i.nombre}`;
+      return i.nota ? `${base} (${i.nota})` : base;
+    }).join(' | ');
+
+    const descripcion = extra.descripcion
+      ? extra.descripcion
+      : `Generado desde Cotización ${cot.numero}. Servicios: ${resumenItems}${cot.notasGenerales ? '. Notas: ' + cot.notasGenerales : ''}`;
+
+    const titulo = extra.titulo || (cot.items && cot.items.length === 1
+      ? `${cot.items[0].nombre} - ${cot.clienteNombre}`
+      : `Servicio Cotización ${cot.numero} - ${cot.clienteNombre}`);
+
+    const srv = this.addServicio({
+      clienteId: cot.clienteId,
+      equipoId: extra.equipoId || '',
+      tipo,
+      titulo,
+      fecha: extra.fecha || DateUtil.getISODate(),
+      hora: extra.hora || '9:00 a. m.',
+      tecnico: extra.tecnico || 'George Pujols',
+      estado: 'Programado',
+      costo: Number(cot.total) || 0,
+      descripcion
+    });
+
+    // Asegurar nombre de cliente si la cotización se hizo sin ficha previa
+    if (!cot.clienteId && cot.clienteNombre) {
+      srv.clienteNombre = cot.clienteNombre;
+    }
+
+    cot.estado = 'Convertida';
+    cot.servicioId = srv.id;
+    cot.ordenId = srv.ordenId;
+    this.saveState();
+
+    return { cotizacion: cot, servicio: srv };
   }
 
   // --- FINANZAS METHODS ---

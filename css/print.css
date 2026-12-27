@@ -23,9 +23,11 @@
     visibility: hidden !important;
   }
 
-  /* 2. Mostrar unicamente el area imprimible de la factura */
+  /* 2. Mostrar unicamente el area imprimible de la factura o cotizacion */
   #printableInvoiceArea,
-  #printableInvoiceArea * {
+  #printableInvoiceArea *,
+  #printableQuoteArea,
+  #printableQuoteArea * {
     visibility: visible !important;
   }
 
@@ -35,7 +37,8 @@
     visibility: hidden !important;
   }
 
-  #printableInvoiceArea {
+  #printableInvoiceArea,
+  #printableQuoteArea {
     position: absolute !important;
     left: 0 !important;
     top: 0 !important;
