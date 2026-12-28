@@ -496,9 +496,15 @@ const CotizacionesModule = {
 
             <!-- Ítems Agregados a la Cotización (con precio y nota editables) -->
             <div style="margin-bottom: 16px;">
-              <label class="form-label" style="font-weight: 800; color: var(--color-primary); margin-bottom: 8px; display: block;">
-                2. Detalle de la cotización (ajusta cantidad, precio o notas de cada servicio):
-              </label>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px;">
+                <label class="form-label" style="font-weight: 800; color: var(--color-primary); margin: 0;">
+                  2. Detalle de la cotización (ajusta cantidad, precio o notas de cada ítem):
+                </label>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <label for="cotColTitulo" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); white-space: nowrap;">Encabezado:</label>
+                  <input type="text" id="cotColTitulo" class="form-input" style="padding: 4px 10px; font-size: 12px; width: 140px; font-weight: 700;" value="${this.escapeHtml(existing && existing.colTitulo ? existing.colTitulo : 'EQUIPO')}" placeholder="EQUIPO">
+                </div>
+              </div>
               <div id="cotDraftItemsContainer"></div>
             </div>
 
@@ -724,6 +730,7 @@ const CotizacionesModule = {
     const descuento = Number(document.getElementById('cotDescuento')?.value || 0) || 0;
     const validezDias = Number(document.getElementById('cotValidez')?.value || 15) || 15;
     const notasGenerales = (document.getElementById('cotNotasGenerales')?.value || '').trim();
+    const colTitulo = (document.getElementById('cotColTitulo')?.value || 'EQUIPO').trim() || 'EQUIPO';
 
     let savedCot = null;
     if (this.editingNumero) {
@@ -735,7 +742,8 @@ const CotizacionesModule = {
         items: this.draftItems,
         descuento,
         validezDias,
-        notasGenerales
+        notasGenerales,
+        colTitulo
       });
     } else {
       savedCot = window.store.addCotizacion({
@@ -746,7 +754,8 @@ const CotizacionesModule = {
         items: this.draftItems,
         descuento,
         validezDias,
-        notasGenerales
+        notasGenerales,
+        colTitulo
       });
     }
 
@@ -842,7 +851,7 @@ const CotizacionesModule = {
               <table class="invoice-table" style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12.5px;">
                 <thead>
                   <tr style="background:#0A2540; color:#FFFFFF;">
-                    <th style="padding:8px 10px; text-align:left;">SERVICIO Y NOTAS</th>
+                    <th style="padding:8px 10px; text-align:left;">${this.escapeHtml((cot.colTitulo || 'EQUIPO').toUpperCase())}</th>
                     <th style="padding:8px 10px; text-align:center;">CANT.</th>
                     <th style="padding:8px 10px; text-align:right;">PRECIO UNIT.</th>
                     <th style="padding:8px 10px; text-align:right;">TOTAL</th>
@@ -1067,7 +1076,8 @@ const CotizacionesModule = {
 
     let y = Math.min(560, dirY - 8);
     addCmd(`0.039 0.145 0.251 rg 40 ${y} 532 24 re f`);
-    textAt('F2', 9.5, 52, y + 8, 'SERVICIO / NOTAS', '1 1 1');
+    const colHeader = ((cot.colTitulo || 'EQUIPO').trim() || 'EQUIPO').toUpperCase().slice(0, 36);
+    textAt('F2', 9.5, 52, y + 8, colHeader, '1 1 1');
     textAt('F2', 9.5, 355, y + 8, 'CANT.', '1 1 1');
     textAt('F2', 9.5, 415, y + 8, 'PRECIO', '1 1 1');
     textAt('F2', 9.5, 500, y + 8, 'TOTAL', '1 1 1');

@@ -1896,6 +1896,7 @@ class Store {
       estado: cotData.estado || 'Pendiente',
       items,
       notasGenerales: (cotData.notasGenerales || '').trim(),
+      colTitulo: (cotData.colTitulo !== undefined && String(cotData.colTitulo).trim()) ? String(cotData.colTitulo).trim() : 'EQUIPO',
       subtotal,
       descuento,
       total,
@@ -1946,6 +1947,7 @@ class Store {
     if (updatedData.descuento !== undefined) cot.descuento = Math.max(0, Number(updatedData.descuento) || 0);
     if (updatedData.validezDias !== undefined) cot.validezDias = Math.max(1, Number(updatedData.validezDias) || 15);
     if (updatedData.notasGenerales !== undefined) cot.notasGenerales = String(updatedData.notasGenerales).trim();
+    if (updatedData.colTitulo !== undefined) cot.colTitulo = String(updatedData.colTitulo).trim() || 'EQUIPO';
     if (updatedData.estado !== undefined) cot.estado = updatedData.estado;
 
     cot.subtotal = (cot.items || []).reduce((sum, i) => sum + (Number(i.total) || 0), 0);
