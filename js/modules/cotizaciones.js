@@ -502,7 +502,7 @@ const CotizacionesModule = {
                 </label>
                 <div style="display: flex; align-items: center; gap: 6px;">
                   <label for="cotColTitulo" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); white-space: nowrap;">Encabezado:</label>
-                  <input type="text" id="cotColTitulo" class="form-input" style="padding: 4px 10px; font-size: 12px; width: 140px; font-weight: 700;" value="${this.escapeHtml(existing && existing.colTitulo ? existing.colTitulo : 'EQUIPO')}" placeholder="EQUIPO">
+                  <input type="text" id="cotColTitulo" class="form-input" style="padding: 4px 10px; font-size: 12px; width: 155px; font-weight: 700;" value="${this.escapeHtml(existing && existing.colTitulo ? existing.colTitulo : 'Servicio / Equipo')}" placeholder="Servicio / Equipo">
                 </div>
               </div>
               <div id="cotDraftItemsContainer"></div>
@@ -730,7 +730,7 @@ const CotizacionesModule = {
     const descuento = Number(document.getElementById('cotDescuento')?.value || 0) || 0;
     const validezDias = Number(document.getElementById('cotValidez')?.value || 15) || 15;
     const notasGenerales = (document.getElementById('cotNotasGenerales')?.value || '').trim();
-    const colTitulo = (document.getElementById('cotColTitulo')?.value || 'EQUIPO').trim() || 'EQUIPO';
+    const colTitulo = (document.getElementById('cotColTitulo')?.value || 'Servicio / Equipo').trim() || 'Servicio / Equipo';
 
     let savedCot = null;
     if (this.editingNumero) {
@@ -851,7 +851,7 @@ const CotizacionesModule = {
               <table class="invoice-table" style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12.5px;">
                 <thead>
                   <tr style="background:#0A2540; color:#FFFFFF;">
-                    <th style="padding:8px 10px; text-align:left;">${this.escapeHtml((cot.colTitulo || 'EQUIPO').toUpperCase())}</th>
+                    <th style="padding:8px 10px; text-align:left;">${this.escapeHtml((cot.colTitulo || 'Servicio / Equipo').toUpperCase())}</th>
                     <th style="padding:8px 10px; text-align:center;">CANT.</th>
                     <th style="padding:8px 10px; text-align:right;">PRECIO UNIT.</th>
                     <th style="padding:8px 10px; text-align:right;">TOTAL</th>
@@ -1076,7 +1076,7 @@ const CotizacionesModule = {
 
     let y = Math.min(560, dirY - 8);
     addCmd(`0.039 0.145 0.251 rg 40 ${y} 532 24 re f`);
-    const colHeader = ((cot.colTitulo || 'EQUIPO').trim() || 'EQUIPO').toUpperCase().slice(0, 36);
+    const colHeader = ((cot.colTitulo || 'Servicio / Equipo').trim() || 'Servicio / Equipo').toUpperCase().slice(0, 36);
     textAt('F2', 9.5, 52, y + 8, colHeader, '1 1 1');
     textAt('F2', 9.5, 355, y + 8, 'CANT.', '1 1 1');
     textAt('F2', 9.5, 415, y + 8, 'PRECIO', '1 1 1');
